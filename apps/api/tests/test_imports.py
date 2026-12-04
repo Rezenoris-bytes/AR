@@ -142,3 +142,11 @@ def test_storage_paths_are_org_namespaced(client):
             storage.org_path(org, bad)
     with pytest.raises(PermissionError):
         storage.assert_org_path(org, f"orgs/{uuid.uuid4()}/imports/x/errors.csv")
+
+
+def test_preview_and_report_show_indian_dates():
+    from datetime import datetime
+
+    from app.services.imports import error_report_csv, preview
+    assert preview([[datetime(2026, 7, 22), 1180.0, "x"]]) == [["22/07/2026", "1180", "x"]]
+    assert "22/07/2026" in error_report_csv(["d"], [(1, [datetime(2026, 7, 22)], "bad")]).decode()

@@ -7,6 +7,13 @@ x-api-env: &api-env
   SUPABASE_JWT_SECRET: dev-secret-change-me-at-least-32-bytes
   AUTH_DEV_MODE: "true"
   CORS_ORIGINS: '["http://localhost:3000"]'
+  STORAGE_DIR: /data/storage
+  # Fernet key for per-tenant secrets. Generate your own for anything beyond local dev.
+  SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-kQ4sP1a8h0m3Tq0W5n1p2c3r4s5t6u7v8w9x0y1z2A0=}
+  ZOHO_CLIENT_ID: ${ZOHO_CLIENT_ID:-}
+  ZOHO_CLIENT_SECRET: ${ZOHO_CLIENT_SECRET:-}
+  ZOHO_REDIRECT_URI: http://localhost:8000/integrations/zoho/callback
+  WEB_URL: http://localhost:3000
 
 services:
   postgres:
@@ -38,7 +45,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     environment: *api-env
     ports: ["8000:8000"]
-    volumes: ["./apps/api/app:/app/app"]
+    volumes: ["./apps/api/app:/app/app", "storage:/data/storage"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
@@ -47,6 +54,7 @@ services:
     build: ./apps/api
     command: celery -A app.worker.celery_app worker -l info
     environment: *api-env
+    volumes: ["storage:/data/storage"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
@@ -67,3 +75,4 @@ services:
 
 volumes:
   pgdata:
+  storage:

@@ -38,6 +38,16 @@ See `apps/api/.env.example` and `apps/web/.env.example`. Key ones:
 - `SUPABASE_URL` / `SUPABASE_JWT_SECRET`: JWT verification. `AUTH_DEV_MODE=true` enables local login (never in production).
 - `SECRETS_ENCRYPTION_KEY`: Fernet key for per-tenant credentials.
 
+## Importing data
+- **Excel / CSV:** Import → Excel/CSV. Works with Tally/Busy "Bills Receivable" / "Outstanding" reports, Zoho exports or your own sheet. Columns are auto-matched; bad rows are skipped and downloadable as CSV.
+  Sample file: `cd apps/api && uv run python scripts/sample_import.py 5000 sample.xlsx`
+- **Zoho Books:**
+  1. https://api-console.zoho.in → *Add Client* → *Server-based Applications*.
+     Redirect URI: `http://localhost:8000/integrations/zoho/callback` (your API URL in production).
+  2. Put the Client ID/Secret in `ZOHO_CLIENT_ID` / `ZOHO_CLIENT_SECRET` and restart the API.
+  3. In the app: Import → Zoho Books → *Connect Zoho Books* → *Sync now*. Access is read-only.
+  4. Live test: set `ZOHO_LIVE_CLIENT_ID`, `ZOHO_LIVE_CLIENT_SECRET`, `ZOHO_LIVE_REFRESH_TOKEN`, `ZOHO_LIVE_ORG_ID` and run `uv run pytest tests/test_zoho.py`.
+
 ## How tenancy works
 1. Request → JWT verified → user → membership (optionally chosen via `X-Org-Id`, which must be one of the user's orgs).
 2. `set_config('app.current_org_id', …, true)` at the start of every transaction.

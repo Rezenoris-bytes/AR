@@ -38,3 +38,30 @@ export async function unwrap<T>(
   }
   return data as T
 }
+
+/** Raw fetch with auth + org headers, for multipart uploads and file downloads. */
+export async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const { API_URL, getAccessToken, getActiveOrg } = await import("@/lib/auth")
+  const headers = new Headers(init.headers)
+  const token = await getAccessToken()
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  const org = getActiveOrg()
+  if (org) headers.set("X-Org-Id", org)
+  const res = await fetch(`${API_URL}${path}`, { ...init, headers })
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`
+    try { const j = await res.json(); if (typeof j.detail === "string") msg = j.detail } catch {}
+    throw new ApiError(res.status, msg)
+  }
+  return res
+}
+
+export async function downloadFile(path: string, filename: string) {
+  const blob = await (await authedFetch(path)).blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}

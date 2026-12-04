@@ -26,7 +26,7 @@ Monorepo: `apps/web` Next.js App Router + TS + Tailwind + shadcn/ui (TanStack Qu
 ## Phases
 1. ✅ Market analysis
 2. ✅ Skeleton + auth + tenancy + isolation tests
-3. Customers + invoices CRUD UI, Excel/CSV import (mapping screen, Celery job, row-level error report, 5,000 rows), **Zoho Books connect + invoice/contact sync**
+3. ✅ Customers + invoices CRUD UI, Excel/CSV import (mapping screen, Celery job, row-level error report, 5,000 rows), **Zoho Books connect + invoice/contact sync**
 4. Razorpay payment links (`reference_id = invoice.id`, partial allowed) + idempotent webhook
 5. Reminder engine (default −3/0/+3/+7/+15/+30, send window, opt-in, pause/promise/dispute states, dedupe invoice+rule+date, delivery webhooks)
 6. AI reply handling (structured JSON intent, actions, confidence < 0.7 → human inbox, Hindi/English/Hinglish ≥ 90% on 20 samples, missed-promise check)

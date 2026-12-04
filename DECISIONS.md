@@ -16,3 +16,14 @@
 | 12 | 2026-12-04 | Extra column `interactions.dedupe_key` (unique per org) and `needs_human` | Never double-send (Phase 5) and human inbox (Phase 6) without later schema changes |
 | 13 | 2026-12-04 | shadcn/ui components vendored from the shadcn GitHub repo (`scripts/vendor-shadcn.sh`) | Sandbox proxy blocks ui.shadcn.com; same source as the CLI |
 | 14 | 2026-12-04 | Web pages are client components using TanStack Query; auth token in Supabase session / localStorage (dev) | Matches "Next.js logs in, FastAPI verifies"; no server-side session needed yet |
+| 15 | 2026-12-04 | Commits carry no AI co-author/session trailers; author is the repo owner | Owner's request |
+| 16 | 2026-12-04 | **No mocked Zoho**: Zoho is tested via security logic + an opt-in live test (`ZOHO_LIVE_*`) against real Zoho Books | Owner's request ("no mock") |
+| 17 | 2026-12-04 | Zoho OAuth `state` = Fernet-encrypted `{org, user, nonce}` with 10-min TTL; callback re-checks owner/admin membership | Callback has no bearer token; org must come from something we signed |
+| 18 | 2026-12-04 | Zoho amounts parsed with `json.loads(parse_float=Decimal)`; Excel floats via `repr()`; >2 decimals rejected, never rounded | Paise must be exact |
+| 19 | 2026-12-04 | One Zoho org can link to only one tenant (`UNIQUE(provider, external_account_id)`) | Prevents two tenants syncing the same books |
+| 20 | 2026-12-04 | Re-import/sync upserts by invoice number (or Zoho id) and **never lowers** `amount_paid_paise` | Payments recorded by us (Razorpay) must not be undone by an older export |
+| 21 | 2026-12-04 | Per-row audit only when an existing invoice's money/status changes; one summary audit per import | 5,000 "create" audit rows add noise; changes to money are what matter |
+| 22 | 2026-12-04 | Import progress commits every 500 rows; a crash leaves a partial import that is safe to re-run (idempotent upsert) | Visible progress for large files |
+| 23 | 2026-12-04 | Header row auto-detected in the first 15 rows | Tally/Busy exports put company name + period above the header |
+| 24 | 2026-12-04 | Files on local disk under `orgs/{org_id}/...` (Docker volume shared by api + worker); move to Supabase Storage/S3 at deploy | Simple now, same paths later |
+| 25 | 2026-12-04 | TanStack Table **v9** (`useTable` + `tableFeatures({})`), server-side paging | Installed version; API does filtering so RLS scopes every row |

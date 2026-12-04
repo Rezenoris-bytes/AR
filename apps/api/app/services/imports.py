@@ -59,8 +59,19 @@ def read_table(data: bytes, filename: str, kind: str) -> tuple[list[str], list[l
     return cols, rows
 
 
+def display(c) -> str:
+    """Human-readable cell for previews and error reports (Indian date format)."""
+    if is_blank(c):
+        return ""
+    if hasattr(c, "strftime"):
+        return c.strftime("%d/%m/%Y")
+    if isinstance(c, float) and c.is_integer():
+        return str(int(c))
+    return str(c)
+
+
 def preview(rows: list[list]) -> list[list[str | None]]:
-    return [[None if is_blank(c) else str(c) for c in r] for r in rows[:PREVIEW_ROWS]]
+    return [[display(c) or None for c in r] for r in rows[:PREVIEW_ROWS]]
 
 
 @dataclass
@@ -241,7 +252,7 @@ def error_report_csv(columns: list[str], errors: list[tuple[int, list, str]]) ->
     w = csv.writer(buf)
     w.writerow(["row", "error", *columns])
     for n, raw, msg in errors:
-        w.writerow([n, msg, *["" if is_blank(c) else c for c in raw]])
+        w.writerow([n, msg, *[display(c) for c in raw]])
     return ("﻿" + buf.getvalue()).encode("utf-8")  # BOM so Excel opens UTF-8 correctly
 
 
