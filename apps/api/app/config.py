@@ -23,6 +23,20 @@ class Settings(BaseSettings):
     # Fernet key for per-tenant secrets (Zoho/WhatsApp/Razorpay tokens).
     secrets_encryption_key: str | None = None
 
+    # Files (imports, error reports). Local disk now; paths are orgs/{org_id}/...
+    storage_dir: str = "./storage"
+    max_upload_mb: int = 20
+    # Run Celery tasks inline (tests / no worker).
+    celery_eager: bool = False
+
+    # Zoho Books (India data centre). One OAuth client for the app; each org connects its own Zoho.
+    zoho_client_id: str | None = None
+    zoho_client_secret: str | None = None
+    zoho_accounts_url: str = "https://accounts.zoho.in"
+    zoho_api_url: str = "https://www.zohoapis.in/books/v3"
+    zoho_redirect_uri: str = "http://localhost:8000/integrations/zoho/callback"
+    web_url: str = "http://localhost:3000"
+
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None
 

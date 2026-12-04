@@ -11,6 +11,11 @@ os.environ.update(
     MIGRATION_DATABASE_URL=OWNER_URL,
     SUPABASE_JWT_SECRET="test-secret-at-least-32-bytes-long!!",
     AUTH_DEV_MODE="true",
+    CELERY_EAGER="true",
+    STORAGE_DIR=os.path.join(os.environ.get("TMPDIR", "/tmp"), "collect-test-storage"),
+    SECRETS_ENCRYPTION_KEY="kQ4sP1a8h0m3Tq0W5n1p2c3r4s5t6u7v8w9x0y1z2A0=",
+    ZOHO_CLIENT_ID="",
+    ZOHO_CLIENT_SECRET="",
 )
 
 import pytest

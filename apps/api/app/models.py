@@ -365,6 +365,10 @@ class Import(Base):
     processed_rows: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     error_rows: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     error_report_path: Mapped[str | None] = mapped_column(Text)
+    created_rows: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    updated_rows: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    meta: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))  # columns, preview, zoho stats
+    error_message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created()
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

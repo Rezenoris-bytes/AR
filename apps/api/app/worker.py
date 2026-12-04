@@ -13,6 +13,8 @@ celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     beat_schedule={},  # reminder schedule added in Phase 5
+    task_always_eager=get_settings().celery_eager,
+    task_eager_propagates=True,
 )
 
 
@@ -54,3 +56,21 @@ def count_customers(db, org_id):
     from app.models import Customer
 
     return db.scalar(select(func.count()).select_from(Customer))
+
+
+@tenant_task()
+def process_import(db, org_id, import_id: str):
+    from app.models import Import
+    from app.services.imports import run_import
+
+    imp = db.get(Import, uuid.UUID(import_id))
+    if imp is None:  # RLS: an import id from another org is simply invisible
+        raise LookupError("import not found in this organisation")
+    run_import(db, imp)
+
+
+@tenant_task(autoretry_for=(ConnectionError,), retry_backoff=True, max_retries=3)
+def sync_zoho(db, org_id, import_id: str):
+    from app.services.zoho import run_sync
+
+    run_sync(db, org_id, uuid.UUID(import_id))

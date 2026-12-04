@@ -121,6 +121,7 @@ class InvoiceUpdate(BaseModel):
 class InvoiceOut(ORM):
     id: uuid.UUID
     customer_id: uuid.UUID
+    customer_name: str | None = None
     number: str
     issue_date: date
     due_date: date
@@ -163,3 +164,30 @@ class AuditOut(ORM):
 class Page[T](BaseModel):
     items: list[T]
     total: int
+
+
+class ImportOut(ORM):
+    id: uuid.UUID
+    kind: str
+    source: str
+    filename: str | None
+    status: str
+    total_rows: int
+    processed_rows: int
+    error_rows: int
+    created_rows: int
+    updated_rows: int
+    error_message: str | None
+    has_error_report: bool = False
+    meta: dict = {}
+    created_at: datetime
+    finished_at: datetime | None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _flag(cls, v):
+        if hasattr(v, "error_report_path"):
+            return {**{k: getattr(v, k) for k in cls.model_fields if hasattr(v, k)},
+                    "has_error_report": bool(v.error_report_path),
+                    "meta": {k: x for k, x in (v.meta or {}).items() if k in ("first_errors", "zoho")}}
+        return v

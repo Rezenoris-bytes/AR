@@ -14,10 +14,12 @@ router = APIRouter(prefix="/invoices", tags=["invoices"])
 FIELDS = ("number", "due_date", "amount_paise", "amount_paid_paise", "status", "paused_until")
 
 
-def _out(i: Invoice) -> InvoiceOut:
+def _out(i: Invoice, customer_name: str | None = None) -> InvoiceOut:
+    skip = ("outstanding_paise", "customer_name")
     return InvoiceOut.model_validate(
-        {**{c: getattr(i, c) for c in InvoiceOut.model_fields if c != "outstanding_paise"},
-         "outstanding_paise": outstanding(i.amount_paise, i.amount_paid_paise)}
+        {**{c: getattr(i, c) for c in InvoiceOut.model_fields if c not in skip},
+         "outstanding_paise": outstanding(i.amount_paise, i.amount_paid_paise),
+         "customer_name": customer_name}
     )
 
 
@@ -30,17 +32,22 @@ def _get(t, invoice_id: uuid.UUID) -> Invoice:
 
 @router.get("", response_model=Page[InvoiceOut])
 def list_invoices(
-    t: Viewer, status: str | None = None, customer_id: uuid.UUID | None = None,
-    limit: int = Query(50, le=500), offset: int = 0,
+    t: Viewer, status: str | None = None, customer_id: uuid.UUID | None = None, q: str | None = None,
+    open_only: bool = False, limit: int = Query(50, le=500), offset: int = 0,
 ) -> Page[InvoiceOut]:
-    stmt = select(Invoice).where(Invoice.org_id == t.org_id)
+    stmt = (select(Invoice, Customer.name).join(Customer, Customer.id == Invoice.customer_id)
+            .where(Invoice.org_id == t.org_id))
     if status:
         stmt = stmt.where(Invoice.status == status)
+    if open_only:
+        stmt = stmt.where(Invoice.status.in_(("pending", "partially_paid", "disputed")))
     if customer_id:
         stmt = stmt.where(Invoice.customer_id == customer_id)
+    if q:
+        stmt = stmt.where(Invoice.number.ilike(f"%{q}%") | Customer.name.ilike(f"%{q}%"))
     total = t.db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = t.db.scalars(stmt.order_by(Invoice.due_date).limit(limit).offset(offset)).all()
-    return Page(items=[_out(i) for i in rows], total=total)
+    rows = t.db.execute(stmt.order_by(Invoice.due_date, Invoice.number).limit(limit).offset(offset)).all()
+    return Page(items=[_out(i, n) for i, n in rows], total=total)
 
 
 @router.post("", response_model=InvoiceOut, status_code=201)
@@ -63,7 +70,8 @@ def create_invoice(body: InvoiceCreate, t: Member) -> InvoiceOut:
 
 @router.get("/{invoice_id}", response_model=InvoiceOut)
 def get_invoice(invoice_id: uuid.UUID, t: Viewer) -> InvoiceOut:
-    return _out(_get(t, invoice_id))
+    i = _get(t, invoice_id)
+    return _out(i, t.db.scalar(select(Customer.name).where(Customer.id == i.customer_id)))
 
 
 @router.patch("/{invoice_id}", response_model=InvoiceOut)

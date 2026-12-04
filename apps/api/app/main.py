@@ -4,7 +4,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import new_session
-from app.routers import activity, auth, customers, invoices, orgs
+from app.routers import activity, auth, customers, imports, integrations, invoices, orgs
 
 settings = get_settings()
 if settings.sentry_dsn:
@@ -21,7 +21,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.router, orgs.router, customers.router, invoices.router, activity.router):
+for r in (auth.router, orgs.router, customers.router, invoices.router, activity.router, imports.router,
+          integrations.router):
     app.include_router(r)
 
 
