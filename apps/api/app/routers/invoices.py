@@ -19,13 +19,15 @@ FIELDS = ("number", "due_date", "amount_paise", "amount_paid_paise", "status", "
 OPEN = ("pending", "partially_paid", "disputed")
 
 
-def _out(i: Invoice, customer_name: str | None = None, today: date | None = None) -> InvoiceOut:
-    skip = ("outstanding_paise", "customer_name", "days_overdue")
+def _out(i: Invoice, customer_name: str | None = None, today: date | None = None,
+         customer_custom: dict | None = None) -> InvoiceOut:
+    skip = ("outstanding_paise", "customer_name", "days_overdue", "customer_custom")
     owed = outstanding(i.amount_paise, i.amount_paid_paise)
     overdue = max(((today or date.today()) - i.due_date).days, 0) if owed and i.status in OPEN else 0
     return InvoiceOut.model_validate(
         {**{c: getattr(i, c) for c in InvoiceOut.model_fields if c not in skip},
-         "outstanding_paise": owed, "customer_name": customer_name, "days_overdue": overdue}
+         "outstanding_paise": owed, "customer_name": customer_name, "days_overdue": overdue,
+         "customer_custom": customer_custom or {}}
     )
 
 
@@ -47,7 +49,8 @@ def _check_link(url: str | None) -> None:
         raise HTTPException(422, "Payment link must start with https://")
 
 
-def apply_filters(stmt, f: ViewFilters, today: date):
+def apply_filters(stmt, f: ViewFilters, today: date, inv_defs: dict | None = None, cust_defs: dict | None = None):
+    """``stmt`` must already join Customer."""
     if f.status:
         stmt = stmt.where(Invoice.status == f.status)
     if f.open_only or f.overdue_only or f.min_days_overdue is not None or f.max_days_overdue is not None:
@@ -62,7 +65,9 @@ def apply_filters(stmt, f: ViewFilters, today: date):
         stmt = stmt.where(Invoice.assigned_to == f.assigned_to)
     if f.q:
         stmt = stmt.where(Invoice.number.ilike(f"%{f.q}%") | Customer.name.ilike(f"%{f.q}%"))
-    for c in filter_clauses(Invoice.custom, f.custom):
+    for c in filter_clauses(Invoice.custom, f.custom, inv_defs):
+        stmt = stmt.where(c)
+    for c in filter_clauses(Customer.custom, f.customer_custom, cust_defs):
         stmt = stmt.where(c)
     return stmt
 
@@ -72,7 +77,8 @@ def list_invoices(
     t: Viewer, status: str | None = None, customer_id: uuid.UUID | None = None, q: str | None = None,
     open_only: bool = False, overdue_only: bool = False, assigned_to: uuid.UUID | None = None,
     min_days_overdue: int | None = Query(None, ge=0), max_days_overdue: int | None = Query(None, ge=0),
-    cf: list[str] | None = Query(None, description="custom field filter key:value, repeatable"),
+    cf: list[str] | None = Query(None, description="invoice custom field filter key:value, repeatable"),
+    ccf: list[str] | None = Query(None, description="customer custom field filter key:value (e.g. region:South)"),
     view_id: uuid.UUID | None = None, sort: str = Query("due_date", pattern=r"^-?(due_date|amount|number|customer)$"),
     limit: int = Query(50, le=500), offset: int = 0,
 ) -> Page[InvoiceOut]:
@@ -90,18 +96,20 @@ def list_invoices(
     f.open_only = f.open_only or open_only
     f.overdue_only = f.overdue_only or overdue_only
     f.custom = {**f.custom, **parse_filters(cf)}
+    f.customer_custom = {**f.customer_custom, **parse_filters(ccf)}
 
-    stmt = (select(Invoice, Customer.name).join(Customer, Customer.id == Invoice.customer_id)
+    stmt = (select(Invoice, Customer.name, Customer.custom).join(Customer, Customer.id == Invoice.customer_id)
             .where(Invoice.org_id == t.org_id))
     if customer_id:
         stmt = stmt.where(Invoice.customer_id == customer_id)
-    stmt = apply_filters(stmt, f, today)
+    stmt = apply_filters(stmt, f, today, definitions(t.db, t.org_id, "invoice"),
+                         definitions(t.db, t.org_id, "customer"))
     total = t.db.scalar(select(func.count()).select_from(stmt.subquery()))
     col = {"due_date": Invoice.due_date, "amount": Invoice.amount_paise - Invoice.amount_paid_paise,
            "number": Invoice.number, "customer": Customer.name}[sort.lstrip("-")]
     order = col.desc() if sort.startswith("-") else col
     rows = t.db.execute(stmt.order_by(order, Invoice.number).limit(limit).offset(offset)).all()
-    return Page(items=[_out(i, n, today) for i, n in rows], total=total)
+    return Page(items=[_out(i, n, today, cc) for i, n, cc in rows], total=total)
 
 
 @router.post("", response_model=InvoiceOut, status_code=201)

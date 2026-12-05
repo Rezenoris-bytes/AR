@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, Inbox } from "lucide-react"
 import Link from "next/link"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
+import { BreakdownCard } from "@/components/breakdown-card"
 import { PageHeader } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
@@ -118,6 +119,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+      <BreakdownCard />
     </>
   )
 }

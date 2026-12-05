@@ -38,7 +38,7 @@ def list_customers(
     stmt = select(Customer).where(Customer.org_id == t.org_id)
     if q:
         stmt = stmt.where(Customer.name.ilike(f"%{q}%") | Customer.phone_e164.ilike(f"%{q}%"))
-    for c in filter_clauses(Customer.custom, parse_filters(cf)):
+    for c in filter_clauses(Customer.custom, parse_filters(cf), definitions(t.db, t.org_id, "customer")):
         stmt = stmt.where(c)
     total = t.db.scalar(select(func.count()).select_from(stmt.subquery()))
     items = t.db.scalars(stmt.order_by(Customer.name).limit(limit).offset(offset)).all()

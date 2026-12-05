@@ -743,10 +743,31 @@
          "type": "null"
         }
        ],
-       "description": "custom field filter key:value, repeatable",
+       "description": "invoice custom field filter key:value, repeatable",
        "title": "Cf"
       },
-      "description": "custom field filter key:value, repeatable"
+      "description": "invoice custom field filter key:value, repeatable"
+     },
+     {
+      "name": "ccf",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "customer custom field filter key:value (e.g. region:South)",
+       "title": "Ccf"
+      },
+      "description": "customer custom field filter key:value (e.g. region:South)"
      },
      {
       "name": "view_id",
@@ -4524,23 +4545,94 @@
     }
    }
   },
-  "/health": {
+  "/dashboard/breakdown": {
    "get": {
     "tags": [
-     "ops"
+     "dashboard"
     ],
-    "summary": "Health",
-    "operationId": "health_health_get",
+    "summary": "Breakdown",
+    "description": "Open receivables grouped by one custom field (e.g. customer Region, or invoice Salesperson).",
+    "operationId": "breakdown_dashboard_breakdown_get",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "field",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Field"
+      }
+     },
+     {
+      "name": "entity",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "customer",
+       "title": "Entity"
+      }
+     },
+     {
+      "name": "x-org-id",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Org-Id"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "additionalProperties": true,
-         "type": "object",
-         "title": "Response Health Health Get"
+         "$ref": "#/components/schemas/BreakdownOut"
         }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/health": {
+   "get": {
+    "tags": [
+     "ops"
+    ],
+    "summary": "Health",
+    "description": "Liveness + dependencies: database (as app_user) and Redis (Celery broker).",
+    "operationId": "health_health_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
        }
       }
      }
@@ -4702,6 +4794,87 @@
     ],
     "title": "Body_upload_imports_post"
    },
+   "BreakdownOut": {
+    "properties": {
+     "entity": {
+      "type": "string",
+      "title": "Entity"
+     },
+     "field": {
+      "type": "string",
+      "title": "Field"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "multi_valued": {
+      "type": "boolean",
+      "title": "Multi Valued"
+     },
+     "total_outstanding_paise": {
+      "type": "integer",
+      "title": "Total Outstanding Paise"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/BreakdownRow"
+      },
+      "type": "array",
+      "title": "Rows"
+     }
+    },
+    "type": "object",
+    "required": [
+     "entity",
+     "field",
+     "label",
+     "multi_valued",
+     "total_outstanding_paise",
+     "rows"
+    ],
+    "title": "BreakdownOut"
+   },
+   "BreakdownRow": {
+    "properties": {
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     },
+     "outstanding_paise": {
+      "type": "integer",
+      "title": "Outstanding Paise"
+     },
+     "overdue_paise": {
+      "type": "integer",
+      "title": "Overdue Paise"
+     },
+     "invoices": {
+      "type": "integer",
+      "title": "Invoices"
+     },
+     "customers": {
+      "type": "integer",
+      "title": "Customers"
+     }
+    },
+    "type": "object",
+    "required": [
+     "value",
+     "outstanding_paise",
+     "overdue_paise",
+     "invoices",
+     "customers"
+    ],
+    "title": "BreakdownRow"
+   },
    "Bucket": {
     "properties": {
      "key": {
@@ -4810,7 +4983,7 @@
      },
      "type": {
       "type": "string",
-      "pattern": "^(text|number|date|select)$",
+      "pattern": "^(text|number|date|select|tags)$",
       "title": "Type",
       "default": "text"
      },
@@ -5029,6 +5202,12 @@
         },
         {
          "type": "number"
+        },
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
         },
         {
          "type": "null"
@@ -5311,6 +5490,12 @@
           },
           {
            "type": "number"
+          },
+          {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
           },
           {
            "type": "null"
@@ -6163,6 +6348,12 @@
          "type": "number"
         },
         {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        {
          "type": "null"
         }
        ]
@@ -6275,6 +6466,12 @@
       "title": "Custom",
       "default": {}
      },
+     "customer_custom": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Customer Custom",
+      "default": {}
+     },
      "days_overdue": {
       "type": "integer",
       "title": "Days Overdue",
@@ -6383,6 +6580,12 @@
           },
           {
            "type": "number"
+          },
+          {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
           },
           {
            "type": "null"
@@ -8122,6 +8325,13 @@
       },
       "type": "object",
       "title": "Custom"
+     },
+     "customer_custom": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Customer Custom"
      }
     },
     "type": "object",

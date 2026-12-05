@@ -44,3 +44,6 @@
 | 40 | 2026-12-05 | JSON logs with request_id / org_id / user_id; Sentry errors only, no bodies, locals or user info | Debug per tenant without sending customer phones or messages abroad |
 | 41 | 2026-12-05 | API refuses to start in production with unsafe settings (dev login, dev key, owner DB role, missing webhook secrets, localhost CORS) | Misconfiguration fails loudly at deploy, not with customer data |
 | 42 | 2026-12-05 | Prod: Supabase Mumbai (session pooler, custom roles), API/worker/beat on an India VPS with Docker + Caddy, web on Vercel | Data stays in India; one small server is enough for the MVP |
+| 43 | 2026-12-05 | Custom field type **tags** (several labels per customer/invoice, JSON array, case-insensitive, optional fixed list, max 20) | Owner: teams tag and filter their own way (region, key account, slow payer) |
+| 44 | 2026-12-05 | Invoices filter by **customer** fields (`ccf=region:South`), saved views can store them; invoice imports can fill customer fields (`customer:<key>` mapping) | Region lives on the customer, trackers have one row per invoice |
+| 45 | 2026-12-05 | Dashboard breakdown by any dropdown/tags/text field; tag rows can add up to more than the total (shown in the card) | One generic report instead of a fixed "by region" screen |

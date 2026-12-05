@@ -7,6 +7,7 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { CustomerDialog } from "@/components/customer-dialog"
+import { FieldFilter, filterable, formatCustom, useCustomFields } from "@/components/custom-fields"
 import { type Col, DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
@@ -29,10 +30,13 @@ export default function CustomersPage() {
   const [page, setPage] = useState(0)
   const [editing, setEditing] = useState<Customer | null>(null)
   const [open, setOpen] = useState(false)
+  const fields = useCustomFields("customer")
+  const [cf, setCf] = useState<Record<string, string>>({})
 
   const list = useQuery({
-    queryKey: orgKey("customers", query, page),
-    queryFn: () => unwrap(api.GET("/customers", { params: { query: { q: query || undefined, limit: PAGE, offset: page * PAGE } } })),
+    queryKey: orgKey("customers", query, page, cf),
+    queryFn: () => unwrap(api.GET("/customers", { params: { query: { q: query || undefined, limit: PAGE, offset: page * PAGE,
+      cf: Object.entries(cf).filter(([, v]) => v).map(([k, v]) => `${k}:${v}`) } } })),
     placeholderData: (p) => p,
   })
 
@@ -53,6 +57,8 @@ export default function CustomersPage() {
       ? <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800"><MessageCircle className="size-3" /> Opted in</Badge>
       : <Badge variant="outline" className="text-muted-foreground">No opt-in</Badge> },
     { header: "Language", cell: ({ row }) => <span className="uppercase text-muted-foreground">{row.original.language}</span> },
+    ...(fields.data ?? []).filter((f) => f.show_in_list).map((f): Col<Customer> => ({
+      header: f.label, cell: ({ row }) => <span className="text-sm">{formatCustom(f, row.original.custom?.[f.key])}</span> })),
     { header: "Source", cell: ({ row }) => <Badge variant="secondary" className="capitalize">{row.original.source}</Badge> },
     { id: "actions", meta: { className: "w-10" }, cell: ({ row }) => (
       <DropdownMenu>
@@ -64,7 +70,7 @@ export default function CustomersPage() {
             onSelect={() => confirm(`Delete ${row.original.name}?`) && del.mutate(row.original.id)}>Delete</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>) },
-  ], [del])
+  ], [del, fields.data])
 
   return (
     <>
@@ -74,9 +80,14 @@ export default function CustomersPage() {
           <Button onClick={() => { setEditing(null); setOpen(true) }}><Plus /> Add customer</Button>
         </div>
       </PageHeader>
-      <div className="relative mb-4 max-w-sm">
-        <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-        <Input className="pl-8" placeholder="Search name or mobile" value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-sm">
+          <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+          <Input className="pl-8" placeholder="Search name or mobile" value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} />
+        </div>
+        {filterable(fields.data).map((f) => (
+          <FieldFilter key={f.key} field={f} value={cf[f.key] ?? ""} onChange={(v) => { setCf({ ...cf, [f.key]: v }); setPage(0) }} />
+        ))}
       </div>
       <DataTable columns={columns} data={list.data?.items} total={list.data?.total} page={page} pageSize={PAGE}
         onPageChange={setPage} loading={list.isLoading}

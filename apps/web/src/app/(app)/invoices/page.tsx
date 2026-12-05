@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useMemo, useState } from "react"
 
-import { formatCustom, useCustomFields } from "@/components/custom-fields"
+import { FieldFilter, filterable, formatCustom, useCustomFields } from "@/components/custom-fields"
 import { type Col, DataTable } from "@/components/data-table"
 import { EditInvoiceDialog, NewInvoiceDialog } from "@/components/invoice-dialog"
 import { PageHeader } from "@/components/page-header"
@@ -32,9 +32,14 @@ function InvoicesInner() {
   const viewId = params.get("view") ?? undefined
   const qc = useQueryClient()
   const fields = useCustomFields("invoice")
+  const custFields = useCustomFields("customer")
   const views = useQuery({ queryKey: orgKey("saved-views"), queryFn: () => unwrap(api.GET("/saved-views")) })
   const view = views.data?.find((v) => v.id === viewId)
-  const [cf, setCf] = useState<Record<string, string>>({})
+  // ?cf=key:value / ?ccf=region:South (e.g. from the dashboard breakdown) seed the filters
+  const fromUrl = (name: string) => Object.fromEntries(params.getAll(name).map((p) => {
+    const i = p.indexOf(":"); return [p.slice(0, i), p.slice(i + 1)] }).filter(([k]) => k))
+  const [cf, setCf] = useState<Record<string, string>>(() => fromUrl("cf"))
+  const [ccf, setCcf] = useState<Record<string, string>>(() => fromUrl("ccf"))
   const [overdue, setOverdue] = useState(false)
   const [saving, setSaving] = useState(false)
   const [viewName, setViewName] = useState("")
@@ -46,11 +51,12 @@ function InvoicesInner() {
   const [editing, setEditing] = useState<Invoice | null>(null)
 
   const list = useQuery({
-    queryKey: orgKey("invoices", status, query, customer, page, viewId, cf, overdue),
+    queryKey: orgKey("invoices", status, query, customer, page, viewId, cf, ccf, overdue),
     queryFn: () => unwrap(api.GET("/invoices", { params: { query: {
       status: status === "open" || status === "all" ? undefined : status,
       open_only: status === "open", overdue_only: overdue || undefined, q: query || undefined, customer_id: customer,
       view_id: viewId, cf: Object.entries(cf).filter(([, v]) => v).map(([k, v]) => `${k}:${v}`),
+      ccf: Object.entries(ccf).filter(([, v]) => v).map(([k, v]) => `${k}:${v}`),
       limit: PAGE, offset: page * PAGE,
     } } })),
     placeholderData: (p) => p,
@@ -74,15 +80,18 @@ function InvoicesInner() {
     { header: "Outstanding", meta: { className: "text-right" }, cell: ({ row }) => (
       <span className="font-medium tabular-nums">{formatPaise(row.original.outstanding_paise)}</span>) },
     { header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    ...(custFields.data ?? []).filter((f) => f.show_in_list).map((f): Col<Invoice> => ({
+      header: f.label, cell: ({ row }) => <span className="text-sm">{formatCustom(f, row.original.customer_custom?.[f.key])}</span> })),
     ...(fields.data ?? []).filter((f) => f.show_in_list).map((f): Col<Invoice> => ({
       header: f.label, cell: ({ row }) => <span className="text-sm">{formatCustom(f, row.original.custom?.[f.key])}</span> })),
     { header: "Source", cell: ({ row }) => <span className="text-xs capitalize text-muted-foreground">{row.original.source}</span> },
-  ], [setEditing, fields.data])
+  ], [setEditing, fields.data, custFields.data])
 
   const saveView = useMutation({
     mutationFn: () => unwrap(api.POST("/saved-views", { body: { name: viewName.trim(), position: views.data?.length ?? 0, filters: {
       status: status === "open" || status === "all" ? null : status, open_only: status === "open", overdue_only: overdue,
       q: query || null, custom: Object.fromEntries(Object.entries(cf).filter(([, v]) => v)),
+      customer_custom: Object.fromEntries(Object.entries(ccf).filter(([, v]) => v)),
     } } })),
     onSuccess: (v) => { toast.success(`View "${v.name}" saved to the sidebar`); setSaving(false); setViewName("")
       qc.invalidateQueries({ queryKey: ["org"] }); router.push(`/invoices?view=${v.id}`) },
@@ -92,7 +101,6 @@ function InvoicesInner() {
     mutationFn: (id: string) => unwrap(api.DELETE("/saved-views/{view_id}", { params: { path: { view_id: id } } })),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["org"] }); router.push("/invoices") },
   })
-  const selectFields = (fields.data ?? []).filter((f) => f.type === "select")
 
   return (
     <>
@@ -122,14 +130,13 @@ function InvoicesInner() {
           </SelectContent>
         </Select>
         <Button variant={overdue ? "secondary" : "outline"} size="sm" onClick={() => { setOverdue(!overdue); setPage(0) }}>Overdue only</Button>
-        {selectFields.map((f) => (
-          <Select key={f.key} value={cf[f.key] || "__all__"} onValueChange={(v) => { setCf({ ...cf, [f.key]: v === "__all__" ? "" : v }); setPage(0) }}>
-            <SelectTrigger className="w-40"><SelectValue placeholder={f.label} /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All {f.label}</SelectItem>
-              {f.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-            </SelectContent>
-          </Select>
+        {filterable(custFields.data).map((f) => (
+          <FieldFilter key={`c-${f.key}`} field={f} value={ccf[f.key] ?? ""}
+            onChange={(v) => { setCcf({ ...ccf, [f.key]: v }); setPage(0) }} />
+        ))}
+        {filterable(fields.data).map((f) => (
+          <FieldFilter key={`i-${f.key}`} field={f} value={cf[f.key] ?? ""}
+            onChange={(v) => { setCf({ ...cf, [f.key]: v }); setPage(0) }} />
         ))}
         {customer && (
           <Button variant="secondary" size="sm" onClick={() => router.push("/invoices")}>

@@ -16,6 +16,7 @@ from app.money import status_for
 from app.services.custom import clean_value, definitions
 from app.services.parsing import (
     CUSTOM_PREFIX,
+    CUSTOMER_PREFIX,
     REQUIRED,
     cell_str,
     header_score,
@@ -153,8 +154,12 @@ def process(db: Session, imp: Import, columns: list[str], rows: list[list], prog
     defs = definitions(db, imp.org_id, entity)
     custom_idx = {k[len(CUSTOM_PREFIX):]: i for k, i in idx.items()
                   if k.startswith(CUSTOM_PREFIX) and k[len(CUSTOM_PREFIX):] in defs}
-    idx = {k: i for k, i in idx.items() if not k.startswith(CUSTOM_PREFIX)}
+    cdefs = definitions(db, imp.org_id, "customer") if imp.kind == "invoices" else {}
+    cust_idx = {k[len(CUSTOMER_PREFIX):]: i for k, i in idx.items()
+                if k.startswith(CUSTOMER_PREFIX) and k[len(CUSTOMER_PREFIX):] in cdefs}
+    idx = {k: i for k, i in idx.items() if not k.startswith((CUSTOM_PREFIX, CUSTOMER_PREFIX))}
     idx["__custom__"] = {k: (i, defs[k]) for k, i in custom_idx.items()}
+    idx["__customer_custom__"] = {k: (i, cdefs[k]) for k, i in cust_idx.items()}
     missing = [f for f in REQUIRED[imp.kind] if f not in idx]
     if missing:
         raise ValueError(f"Map required columns: {', '.join(missing)}")
@@ -164,10 +169,10 @@ def process(db: Session, imp: Import, columns: list[str], rows: list[list], prog
     return fn(db, imp, idx, rows, progress)
 
 
-def _custom_values(row: list, idx: dict) -> dict[str, str | None]:
+def _custom_values(row: list, idx: dict, which: str = "__custom__") -> dict:
     """Custom-field cells of this row; blank cells are not returned (re-import never erases values)."""
     out = {}
-    for key, (i, f) in idx.get("__custom__", {}).items():
+    for key, (i, f) in idx.get(which, {}).items():
         if not is_blank(row[i]):
             try:
                 out[key] = clean_value(f, row[i])
@@ -290,6 +295,7 @@ def _process_invoices(db, imp, idx, rows, progress) -> Result:
             if link and not link.startswith(("https://", "http://")):
                 raise RowError(f"payment link must start with https:// ({link[:40]!r})")
             cv = _custom_values(row, idx)
+            ccv = _custom_values(row, idx, "__customer_custom__")
             if "phone" in idx:
                 parse_phone(_get(row, idx, "phone"))  # validate on every row, not only for new customers
 
@@ -302,6 +308,8 @@ def _process_invoices(db, imp, idx, rows, progress) -> Result:
                 customers[cname.lower()] = cust
             elif "phone" in idx and not cust.phone_e164:
                 _apply_customer_fields(cust, row, idx, imp.source, now)
+            if ccv and any((cust.custom or {}).get(k) != v for k, v in ccv.items()):
+                cust.custom = {**(cust.custom or {}), **ccv}
 
             inv = invoices.get(number)
             if inv is None:

@@ -839,6 +839,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Breakdown
+         * @description Open receivables grouped by one custom field (e.g. customer Region, or invoice Salesperson).
+         */
+        get: operations["breakdown_dashboard_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -846,7 +866,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description Liveness + dependencies: database (as app_user) and Redis (Celery broker).
+         */
         get: operations["health_health_get"];
         put?: never;
         post?: never;
@@ -916,6 +939,34 @@ export interface components {
             kind: string;
             /** Sheet */
             sheet?: string | null;
+        };
+        /** BreakdownOut */
+        BreakdownOut: {
+            /** Entity */
+            entity: string;
+            /** Field */
+            field: string;
+            /** Label */
+            label: string;
+            /** Multi Valued */
+            multi_valued: boolean;
+            /** Total Outstanding Paise */
+            total_outstanding_paise: number;
+            /** Rows */
+            rows: components["schemas"]["BreakdownRow"][];
+        };
+        /** BreakdownRow */
+        BreakdownRow: {
+            /** Value */
+            value: string | null;
+            /** Outstanding Paise */
+            outstanding_paise: number;
+            /** Overdue Paise */
+            overdue_paise: number;
+            /** Invoices */
+            invoices: number;
+            /** Customers */
+            customers: number;
         };
         /** Bucket */
         Bucket: {
@@ -1037,7 +1088,7 @@ export interface components {
             call_opt_in: boolean;
             /** Custom */
             custom?: {
-                [key: string]: string | number | null;
+                [key: string]: string | number | string[] | null;
             };
         };
         /** CustomerOut */
@@ -1120,7 +1171,7 @@ export interface components {
             call_opt_in?: boolean | null;
             /** Custom */
             custom?: {
-                [key: string]: string | number | null;
+                [key: string]: string | number | string[] | null;
             } | null;
         };
         /** DashboardOut */
@@ -1455,7 +1506,7 @@ export interface components {
             assigned_to?: string | null;
             /** Custom */
             custom?: {
-                [key: string]: string | number | null;
+                [key: string]: string | number | string[] | null;
             };
         };
         /** InvoiceOut */
@@ -1506,6 +1557,13 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Customer Custom
+             * @default {}
+             */
+            customer_custom: {
+                [key: string]: unknown;
+            };
+            /**
              * Days Overdue
              * @default 0
              */
@@ -1532,7 +1590,7 @@ export interface components {
             assigned_to?: string | null;
             /** Custom */
             custom?: {
-                [key: string]: string | number | null;
+                [key: string]: string | number | string[] | null;
             } | null;
         };
         /** MeOut */
@@ -2134,6 +2192,10 @@ export interface components {
             custom?: {
                 [key: string]: string;
             };
+            /** Customer Custom */
+            customer_custom?: {
+                [key: string]: string;
+            };
         };
         /** WhatsAppIn */
         WhatsAppIn: {
@@ -2504,8 +2566,10 @@ export interface operations {
                 assigned_to?: string | null;
                 min_days_overdue?: number | null;
                 max_days_overdue?: number | null;
-                /** @description custom field filter key:value, repeatable */
+                /** @description invoice custom field filter key:value, repeatable */
                 cf?: string[] | null;
+                /** @description customer custom field filter key:value (e.g. region:South) */
+                ccf?: string[] | null;
                 view_id?: string | null;
                 sort?: string;
                 limit?: number;
@@ -4437,6 +4501,40 @@ export interface operations {
             };
         };
     };
+    breakdown_dashboard_breakdown_get: {
+        parameters: {
+            query: {
+                field: string;
+                entity?: string;
+            };
+            header?: {
+                "x-org-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BreakdownOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -4452,9 +4550,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
         };

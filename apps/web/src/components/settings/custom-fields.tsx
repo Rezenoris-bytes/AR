@@ -26,7 +26,7 @@ export function CustomFieldSettings() {
   const inv = () => qc.invalidateQueries({ queryKey: ["org"] })
   const add = useMutation({
     mutationFn: () => unwrap(api.POST("/custom-fields", { body: { entity, label, type, show_in_list: true, position: list.data?.length ?? 0,
-      options: type === "select" ? options.split(",").map((o) => o.trim()).filter(Boolean) : [] } })),
+      options: type === "select" || type === "tags" ? options.split(",").map((o) => o.trim()).filter(Boolean) : [] } })),
     onSuccess: () => { setLabel(""); setOptions(""); inv() }, onError: (e) => toast.error(e.message),
   })
   const patch = useMutation({
@@ -49,7 +49,7 @@ export function CustomFieldSettings() {
             {list.data?.map((f) => (
               <TableRow key={f.id}>
                 <TableCell className="font-medium">{f.label}</TableCell><TableCell className="capitalize">{f.entity}</TableCell>
-                <TableCell>{f.type}{f.type === "select" && <div className="flex flex-wrap gap-1 pt-1">{f.options.map((o) => <Badge key={o} variant="outline" className="text-[10px]">{o}</Badge>)}</div>}</TableCell>
+                <TableCell>{f.type === "tags" ? "Tags" : f.type}{(f.type === "select" || f.type === "tags") && <div className="flex flex-wrap gap-1 pt-1">{f.options.map((o) => <Badge key={o} variant="outline" className="text-[10px]">{o}</Badge>)}</div>}</TableCell>
                 <TableCell className="font-mono text-xs">{f.key}</TableCell>
                 <TableCell><Switch checked={f.show_in_list} onCheckedChange={(v) => patch.mutate({ id: f.id, show: v })} /></TableCell>
                 <TableCell className="text-right"><Button size="icon" variant="ghost" onClick={() => del.mutate(f.id)} aria-label="Delete field"><Trash2 /></Button></TableCell>
@@ -63,8 +63,8 @@ export function CustomFieldSettings() {
               <SelectContent><SelectItem value="invoice">Invoices</SelectItem><SelectItem value="customer">Customers</SelectItem></SelectContent></Select></div>
           <div className="grid gap-1"><Label>Type</Label>
             <Select value={type} onValueChange={setType}><SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="text">Text</SelectItem><SelectItem value="number">Number</SelectItem><SelectItem value="date">Date</SelectItem><SelectItem value="select">Dropdown</SelectItem></SelectContent></Select></div>
-          {type === "select" && <div className="grid gap-1"><Label>Options (comma separated)</Label><Input className="w-64" value={options} onChange={(e) => setOptions(e.target.value)} placeholder="Chennai, Whole, Account team" /></div>}
+              <SelectContent><SelectItem value="text">Text</SelectItem><SelectItem value="number">Number</SelectItem><SelectItem value="date">Date</SelectItem><SelectItem value="select">Dropdown</SelectItem><SelectItem value="tags">Tags (several)</SelectItem></SelectContent></Select></div>
+          {(type === "select" || type === "tags") && <div className="grid gap-1"><Label>{type === "tags" ? "Allowed tags (optional, comma separated)" : "Options (comma separated)"}</Label><Input className="w-64" value={options} onChange={(e) => setOptions(e.target.value)} placeholder="Chennai, Whole, Account team" /></div>}
           <Button disabled={!label.trim() || add.isPending} onClick={() => add.mutate()}>Add field</Button>
         </div>
       </CardContent>

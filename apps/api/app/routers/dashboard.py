@@ -11,6 +11,7 @@ from app.deps import Viewer
 from app.models import Customer, Dispute, Interaction, Invoice, Note, Payment, Promise, User
 from app.money import aging, bucket_labels, outstanding
 from app.services.clock import now_utc, org_today, org_tz
+from app.services.custom import definitions, values_of
 from app.services.reminders import settings_for
 
 router = APIRouter(tags=["dashboard"])
@@ -305,3 +306,55 @@ def customer_timeline(customer_id: uuid.UUID, t: Viewer, limit: int = 200) -> Cu
         paid_paise_90d=paid_90,
         timeline=ev[:limit],
     )
+
+
+class BreakdownRow(BaseModel):
+    value: str | None  # None = field not set
+    outstanding_paise: int
+    overdue_paise: int
+    invoices: int
+    customers: int
+
+
+class BreakdownOut(BaseModel):
+    entity: str
+    field: str
+    label: str
+    multi_valued: bool  # tags: one invoice can sit in several rows, so rows can add up to more than the total
+    total_outstanding_paise: int
+    rows: list[BreakdownRow]
+
+
+@router.get("/dashboard/breakdown", response_model=BreakdownOut)
+def breakdown(t: Viewer, field: str, entity: str = "customer") -> BreakdownOut:
+    """Open receivables grouped by one custom field (e.g. customer Region, or invoice Salesperson)."""
+    if entity not in ("customer", "invoice"):
+        raise HTTPException(422, "entity must be customer or invoice")
+    defs = definitions(t.db, t.org_id, entity)
+    f = defs.get(field)
+    if f is None:
+        raise HTTPException(404, "No such custom field")
+    today = org_today(t.db, t.org_id)
+    col = Customer.custom if entity == "customer" else Invoice.custom
+    rows = t.db.execute(
+        select(Invoice.customer_id, Invoice.amount_paise, Invoice.amount_paid_paise, Invoice.due_date, col[field])
+        .join(Customer, Customer.id == Invoice.customer_id)
+        .where(Invoice.org_id == t.org_id, Invoice.status.in_(OPEN), Invoice.amount_paid_paise < Invoice.amount_paise)
+    ).all()
+    groups: dict[str | None, dict] = {}
+    total = 0
+    for cust, amt, paid, due, stored in rows:
+        owed = outstanding(amt, paid)
+        total += owed
+        keys = values_of(f, stored) or [None]
+        for k in keys:
+            g = groups.setdefault(k, {"o": 0, "d": 0, "n": 0, "c": set()})
+            g["o"] += owed
+            g["d"] += owed if due < today else 0
+            g["n"] += 1
+            g["c"].add(cust)
+    out = [BreakdownRow(value=k, outstanding_paise=g["o"], overdue_paise=g["d"], invoices=g["n"], customers=len(g["c"]))
+           for k, g in groups.items()]
+    out.sort(key=lambda r: (r.value is None, -r.outstanding_paise))
+    return BreakdownOut(entity=entity, field=field, label=f.label, multi_valued=f.type == "tags",
+                        total_outstanding_paise=total, rows=out)

@@ -56,7 +56,7 @@ class CustomerBase(BaseModel):
     whatsapp_opt_in: bool = False
     opt_in_source: str | None = None
     call_opt_in: bool = False
-    custom: dict[str, str | int | float | None] = Field(default_factory=dict)
+    custom: dict[str, str | int | float | list[str] | None] = Field(default_factory=dict)
 
     @field_validator("phone_e164")
     @classmethod
@@ -77,7 +77,7 @@ class CustomerUpdate(BaseModel):
     whatsapp_opt_in: bool | None = None
     opt_in_source: str | None = None
     call_opt_in: bool | None = None
-    custom: dict[str, str | int | float | None] | None = None
+    custom: dict[str, str | int | float | list[str] | None] | None = None
 
     @field_validator("phone_e164")
     @classmethod
@@ -110,7 +110,7 @@ class InvoiceCreate(BaseModel):
     amount_paise: int = Field(ge=0)
     payment_link_url: str | None = Field(default=None, max_length=1000)
     assigned_to: uuid.UUID | None = None
-    custom: dict[str, str | int | float | None] = Field(default_factory=dict)
+    custom: dict[str, str | int | float | list[str] | None] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _dates(self):
@@ -125,7 +125,7 @@ class InvoiceUpdate(BaseModel):
     status: str | None = Field(default=None, pattern=r"^(disputed|written_off|pending)$")
     payment_link_url: str | None = Field(default=None, max_length=1000)
     assigned_to: uuid.UUID | None = None
-    custom: dict[str, str | int | float | None] | None = None
+    custom: dict[str, str | int | float | list[str] | None] | None = None
 
 
 class InvoiceOut(ORM):
@@ -143,6 +143,7 @@ class InvoiceOut(ORM):
     paused_until: date | None
     assigned_to: uuid.UUID | None = None
     custom: dict = {}
+    customer_custom: dict = {}
     days_overdue: int = 0
     source: str
     created_at: datetime
@@ -323,7 +324,7 @@ class CustomFieldIn(BaseModel):
     entity: str = Field(pattern=r"^(invoice|customer)$")
     label: str = Field(min_length=1, max_length=100)
     key: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,49}$")
-    type: str = Field(default="text", pattern=r"^(text|number|date|select)$")
+    type: str = Field(default="text", pattern=r"^(text|number|date|select|tags)$")
     options: list[str] = Field(default_factory=list, max_length=100)
     show_in_list: bool = True
     position: int = 0
@@ -357,6 +358,7 @@ class ViewFilters(BaseModel):
     min_days_overdue: int | None = Field(default=None, ge=0)
     max_days_overdue: int | None = Field(default=None, ge=0)
     custom: dict[str, str] = Field(default_factory=dict)
+    customer_custom: dict[str, str] = Field(default_factory=dict)  # filter invoices by their customer's fields
 
 
 class SavedViewIn(BaseModel):

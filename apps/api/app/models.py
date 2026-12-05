@@ -406,7 +406,7 @@ class CustomField(Base):
     __table_args__ = (
         UniqueConstraint("org_id", "entity", "key"),
         CheckConstraint(_in("entity", ("invoice", "customer")), name="entity_valid"),
-        CheckConstraint(_in("type", ("text", "number", "date", "select")), name="type_valid"),
+        CheckConstraint(_in("type", ("text", "number", "date", "select", "tags")), name="type_valid"),
     )
     id: Mapped[uuid.UUID] = pk()
     org_id: Mapped[uuid.UUID] = org_fk()

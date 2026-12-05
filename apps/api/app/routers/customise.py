@@ -30,7 +30,7 @@ def _clean_options(type_: str, options: list[str]) -> list[str]:
             opts.append(o)
     if type_ == "select" and not opts:
         raise HTTPException(422, "A select field needs at least one option")
-    return opts if type_ == "select" else []
+    return opts if type_ in ("select", "tags") else []  # tags: options optional (empty = free tags)
 
 
 @router.get("/custom-fields", response_model=list[CustomFieldOut])

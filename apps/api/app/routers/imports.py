@@ -12,7 +12,7 @@ from app.models import Import
 from app.schemas import ImportOut, Page
 from app.services.custom import definitions
 from app.services.imports import best_sheet, list_sheets, preview, read_table
-from app.services.parsing import CUSTOM_PREFIX, FIELDS, LABELS, REQUIRED, suggest_mapping
+from app.services.parsing import CUSTOM_PREFIX, CUSTOMER_PREFIX, FIELDS, LABELS, REQUIRED, suggest_mapping
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
@@ -44,12 +44,23 @@ def _custom_labels(t, kind: str) -> dict[str, str]:
     return {k: f.label for k, f in definitions(t.db, t.org_id, _entity(kind)).items()}
 
 
+def _customer_labels(t, kind: str) -> dict[str, str]:
+    """Invoice imports may also fill customer fields (trackers have one row per invoice)."""
+    return {k: f.label for k, f in definitions(t.db, t.org_id, "customer").items()} if kind == "invoices" else {}
+
+
+def _allowed_custom(t, kind: str) -> list[str]:
+    return ([CUSTOM_PREFIX + k for k in _custom_labels(t, kind)]
+            + [CUSTOMER_PREFIX + k for k in _customer_labels(t, kind)])
+
+
 def _detail(t, imp: Import) -> ImportDetail:
     m = imp.meta or {}
     custom = _custom_labels(t, imp.kind)
-    fields = list(FIELDS.get(imp.kind, {})) + [CUSTOM_PREFIX + k for k in custom]
+    fields = list(FIELDS.get(imp.kind, {})) + _allowed_custom(t, imp.kind)
     labels = {f: LABELS.get(f, f) for f in FIELDS.get(imp.kind, {})} | {
-        CUSTOM_PREFIX + k: f"{v} (custom)" for k, v in custom.items()}
+        CUSTOM_PREFIX + k: f"{v} (custom)" for k, v in custom.items()} | {
+        CUSTOMER_PREFIX + k: f"Customer: {v} (custom)" for k, v in _customer_labels(t, imp.kind).items()}
     return ImportDetail.model_validate({
         **ImportOut.model_validate(imp).model_dump(),
         "columns": m.get("columns", []), "preview": m.get("preview", []),
@@ -68,7 +79,8 @@ def _read(t, imp: Import, data: bytes, sheet: str | None) -> None:
         raise HTTPException(422, "No header row found")
     imp.total_rows = len(rows)
     imp.meta = {**(imp.meta or {}), "sheet": sheet, "columns": columns, "preview": preview(rows),
-                "suggested_mapping": suggest_mapping(imp.kind, columns, _custom_labels(t, imp.kind))}
+                "suggested_mapping": suggest_mapping(imp.kind, columns, _custom_labels(t, imp.kind),
+                                                     _customer_labels(t, imp.kind))}
 
 
 def _get(t, import_id: uuid.UUID) -> Import:
@@ -130,7 +142,7 @@ def start(import_id: uuid.UUID, body: StartIn, t: Member) -> ImportDetail:
     if imp.status != "mapping":
         raise HTTPException(409, f"Import is {imp.status}")
     columns = (imp.meta or {}).get("columns", [])
-    allowed = set(FIELDS[imp.kind]) | {CUSTOM_PREFIX + k for k in _custom_labels(t, imp.kind)}
+    allowed = set(FIELDS[imp.kind]) | set(_allowed_custom(t, imp.kind))
     mapping = {f: c for f, c in body.mapping.items() if f in allowed and c}
     bad = [c for c in mapping.values() if c not in columns]
     if bad:

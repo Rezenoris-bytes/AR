@@ -19,19 +19,19 @@ from app.db import tenant_session
 from app.main import app
 from app.models import Dispute, Interaction, Invoice, Promise
 
-PARTIES = [
-    ("Sharma Traders", "hi", "Delhi"),
-    ("Gupta & Sons", "en", "Delhi"),
-    ("Mehta Agencies", "en", "Mumbai"),
-    ("Patel Distributors", "hi", "Ahmedabad"),
-    ("Iyer Enterprises", "en", "Chennai"),
-    ("Khan Wholesale", "hi", "Lucknow"),
-    ("Reddy Steels", "en", "Hyderabad"),
-    ("Singh Hardware", "hi", "Ludhiana"),
-    ("Das Pharma", "en", "Kolkata"),
-    ("Joshi Textiles", "hi", "Surat"),
-    ("Nair Electricals", "en", "Kochi"),
-    ("Kulkarni Auto Parts", "en", "Pune"),
+PARTIES = [  # name, language, city, region, tags
+    ("Sharma Traders", "hi", "Delhi", "North", ["Key account"]),
+    ("Gupta & Sons", "en", "Delhi", "North", []),
+    ("Mehta Agencies", "en", "Mumbai", "West", ["Key account", "Slow payer"]),
+    ("Patel Distributors", "hi", "Ahmedabad", "West", ["Slow payer"]),
+    ("Iyer Enterprises", "en", "Chennai", "South", []),
+    ("Khan Wholesale", "hi", "Lucknow", "North", ["Slow payer"]),
+    ("Reddy Steels", "en", "Hyderabad", "South", ["Key account"]),
+    ("Singh Hardware", "hi", "Ludhiana", "North", []),
+    ("Das Pharma", "en", "Kolkata", "East", ["Legal notice sent"]),
+    ("Joshi Textiles", "hi", "Surat", "West", []),
+    ("Nair Electricals", "en", "Kochi", "South", ["Slow payer"]),
+    ("Kulkarni Auto Parts", "en", "Pune", "West", []),
 ]
 OFFSETS = (-10, -3, 0, 2, 5, 9, 18, 26, 40, 55, 75, 110)  # days past due; negative = not yet due
 
@@ -55,14 +55,17 @@ def main(email: str = "demo@example.com") -> int:
     call("POST", "/custom-fields", json={"entity": "invoice", "label": "Salesperson", "type": "select",
                                          "options": ["Ravi", "Anita", "Imran"]})
     call("POST", "/custom-fields", json={"entity": "invoice", "label": "Follow-up remark", "type": "text"})
-    call("POST", "/custom-fields", json={"entity": "customer", "label": "City", "type": "text"})
+    call("POST", "/custom-fields", json={"entity": "customer", "label": "Region", "type": "select",
+                                         "options": ["North", "South", "East", "West"]})
+    call("POST", "/custom-fields", json={"entity": "customer", "label": "Tags", "type": "tags"})
+    call("POST", "/custom-fields", json={"entity": "customer", "label": "City", "type": "text", "show_in_list": False})
 
     invoices: list[tuple[dict, dict]] = []
     n = 0
-    for i, (name, lang, city) in enumerate(PARTIES):
+    for i, (name, lang, city, region, tags) in enumerate(PARTIES):
         cust = call("POST", "/customers", json={
             "name": name, "phone_e164": f"+9198{rnd.randint(10_000_000, 99_999_999)}", "language": lang,
-            "whatsapp_opt_in": i % 5 != 4, "opt_in_source": "demo seed", "custom": {"city": city}})
+            "whatsapp_opt_in": i % 5 != 4, "opt_in_source": "demo seed", "custom": {"city": city, "region": region, "tags": tags}})
         for k in range(rnd.randint(1, 3)):
             n += 1
             overdue = OFFSETS[(i + k * 5) % len(OFFSETS)]
@@ -81,6 +84,8 @@ def main(email: str = "demo@example.com") -> int:
         rest = inv["amount_paise"] - (call("GET", f"/invoices/{inv['id']}")["amount_paid_paise"])
         call("POST", f"/invoices/{inv['id']}/payments", json={"amount_paise": rest, "reference": f"UPI-DEMO-{j}"})
 
+    call("POST", "/saved-views", json={"name": "South – overdue",
+                                       "filters": {"overdue_only": True, "customer_custom": {"region": "South"}}})
     call("POST", "/saved-views", json={"name": "90+ days", "filters": {"open_only": True, "min_days_overdue": 90}})
     call("POST", "/saved-views", json={"name": "Ravi's accounts",
                                        "filters": {"open_only": True, "custom": {"salesperson": "Ravi"}}})

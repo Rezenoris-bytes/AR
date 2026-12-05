@@ -131,6 +131,7 @@ LABELS = {
     "payment_link": "Payment link",
 }
 CUSTOM_PREFIX = "custom:"
+CUSTOMER_PREFIX = "customer:"  # in an invoice import: a column that fills a CUSTOMER custom field (e.g. Region)
 REQUIRED = {"customers": ("name",), "invoices": ("customer_name", "invoice_number", "issue_date")}
 
 
@@ -138,7 +139,8 @@ def _norm(h: str) -> str:
     return re.sub(r"[^a-z0-9#' ]+", " ", str(h).lower()).strip()
 
 
-def suggest_mapping(kind: str, columns: list[str], custom: dict[str, str] | None = None) -> dict[str, str | None]:
+def suggest_mapping(kind: str, columns: list[str], custom: dict[str, str] | None = None,
+                    customer_custom: dict[str, str] | None = None) -> dict[str, str | None]:
     """Best guess: exact synonym match first, then 'contains'. Each column used at most once.
 
     ``custom`` maps custom-field keys to labels; a column whose header equals the label is suggested.
@@ -146,12 +148,13 @@ def suggest_mapping(kind: str, columns: list[str], custom: dict[str, str] | None
     used: set[str] = set()
     out: dict[str, str | None] = {}
     normed = {c: re.sub(r"\s+", " ", _norm(c)) for c in columns}
-    for key, label in (custom or {}).items():
-        want = re.sub(r"\s+", " ", _norm(label))
-        pick = next((c for c in columns if c not in used and normed[c] in (want, key.replace("_", " "))), None)
-        if pick:
-            out[CUSTOM_PREFIX + key] = pick
-            used.add(pick)
+    for prefix, labels in ((CUSTOM_PREFIX, custom), (CUSTOMER_PREFIX, customer_custom)):
+        for key, label in (labels or {}).items():
+            want = re.sub(r"\s+", " ", _norm(label))
+            pick = next((c for c in columns if c not in used and normed[c] in (want, key.replace("_", " "))), None)
+            if pick:
+                out[prefix + key] = pick
+                used.add(pick)
     for field, syns in FIELDS[kind].items():
         pick = next((c for c in columns if c not in used and normed[c] in syns), None)
         if pick is None and field not in ("amount", "name", "customer_name"):
