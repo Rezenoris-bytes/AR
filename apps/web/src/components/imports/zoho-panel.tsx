@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { api, type Schemas, unwrap } from "@/lib/api/client"
 import { orgKey } from "@/lib/org-query"
+import { formatDateTime } from "@/lib/format"
 
 export function ZohoPanel({ canAdmin }: { canAdmin: boolean }) {
   const qc = useQueryClient()
@@ -90,7 +91,7 @@ export function ZohoPanel({ canAdmin }: { canAdmin: boolean }) {
               <span className="ml-2 font-mono text-xs text-muted-foreground">#{s.external_account_id}</span></div>
             {s.last_sync_at && last && (
               <div className="text-sm text-muted-foreground">
-                Last sync {new Date(s.last_sync_at).toLocaleString("en-IN")}: {last.invoices_created} new invoices,{" "}
+                Last sync {formatDateTime(s.last_sync_at)}: {last.invoices_created} new invoices,{" "}
                 {last.invoices_updated} updated, {last.customers_created} new customers.
               </div>
             )}

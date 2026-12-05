@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { api, unwrap } from "@/lib/api/client"
-import { formatPaise } from "@/lib/format"
+import { formatPaise, formatDateTime } from "@/lib/format"
 import { orgKey } from "@/lib/org-query"
 
 const ICON = { message_out: MessageCircle, message_in: MessageSquare, note: StickyNote, payment: IndianRupee,
@@ -67,7 +67,7 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
                       {e.invoice_number && <Badge variant="outline" className="text-xs">{e.invoice_number}</Badge>}
                       {e.status && <Badge variant="secondary" className="text-xs">{e.status.replace("_", " ")}</Badge>}
                       {e.amount_paise != null && <span className="tabular-nums">{formatPaise(e.amount_paise)}</span>}
-                      <span className="ml-auto text-xs text-muted-foreground">{new Date(e.at).toLocaleString("en-IN")}</span>
+                      <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(e.at)}</span>
                     </div>
                     {e.body && <p className="mt-1 whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-sm">{e.body}</p>}
                     {typeof e.meta?.reason === "string" && <p className="mt-1 text-xs text-muted-foreground">{e.meta.reason}</p>}

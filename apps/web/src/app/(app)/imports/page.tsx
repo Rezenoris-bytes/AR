@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, downloadFile, unwrap } from "@/lib/api/client"
 import { orgKey } from "@/lib/org-query"
 import { useRequireOrg } from "@/lib/session"
+import { formatDateTime } from "@/lib/format"
 
 const ZOHO_MSG: Record<string, string> = {
   connected: "Zoho Books connected. Click “Sync now” to pull invoices.",
@@ -57,7 +58,7 @@ function ImportsInner() {
                 {history.data?.items.length === 0 && <TableRow><TableCell colSpan={8} className="h-24 text-center text-muted-foreground">No imports yet.</TableCell></TableRow>}
                 {history.data?.items.map((i) => (
                   <TableRow key={i.id}>
-                    <TableCell>{new Date(i.created_at).toLocaleString("en-IN")}</TableCell>
+                    <TableCell>{formatDateTime(i.created_at)}</TableCell>
                     <TableCell className="capitalize">{i.source}</TableCell>
                     <TableCell className="max-w-48 truncate">{i.filename}</TableCell>
                     <TableCell><StatusBadge status={i.status} /></TableCell>

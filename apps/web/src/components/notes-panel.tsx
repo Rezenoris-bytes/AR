@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { api, unwrap } from "@/lib/api/client"
 import { orgKey } from "@/lib/org-query"
+import { formatDateTime } from "@/lib/format"
 
 /** Remarks with author + time; replaces the single "remarks" cell of an Excel tracker. */
 export function NotesPanel({ customerId, invoiceId }: { customerId?: string; invoiceId?: string }) {
@@ -38,7 +39,7 @@ export function NotesPanel({ customerId, invoiceId }: { customerId?: string; inv
         {notes.data?.map((n) => (
           <li key={n.id} className="group rounded-lg border px-3 py-2 text-sm">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span>{n.author_email ?? "—"}</span><span>·</span><span>{new Date(n.created_at).toLocaleString("en-IN")}</span>
+              <span>{n.author_email ?? "—"}</span><span>·</span><span>{formatDateTime(n.created_at)}</span>
               <button className="ml-auto opacity-0 group-hover:opacity-100" onClick={() => del.mutate(n.id)} aria-label="Delete note"><Trash2 className="size-3.5" /></button>
             </div>
             <p className="mt-1 whitespace-pre-wrap">{n.body}</p>

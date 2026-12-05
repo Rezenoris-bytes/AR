@@ -36,7 +36,7 @@ export default function DashboardPage() {
       {d && (d.cards.inbox > 0 || d.cards.open_disputes > 0) && (
         <div className="mb-4 flex flex-wrap gap-2">
           {d.cards.inbox > 0 && <Button asChild variant="secondary"><Link href="/inbox"><Inbox /> {d.cards.inbox} replies need you <ArrowRight /></Link></Button>}
-          {d.cards.open_disputes > 0 && <Button asChild variant="outline"><Link href="/inbox?tab=disputes"><AlertTriangle /> {d.cards.open_disputes} open disputes</Link></Button>}
+          {d.cards.open_disputes > 0 && <Button asChild variant="outline"><Link href="/inbox?tab=disputes"><AlertTriangle /> {d.cards.open_disputes} open {d.cards.open_disputes === 1 ? "dispute" : "disputes"}</Link></Button>}
         </div>
       )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -62,7 +62,7 @@ export default function DashboardPage() {
               <ChartContainer config={chartConfig} className="h-64 w-full">
                 <BarChart data={chartData} margin={{ left: 4, right: 4 }}>
                   <CartesianGrid vertical={false} strokeOpacity={0.4} />
-                  <XAxis dataKey="bucket" tickLine={false} axisLine={false} fontSize={12} />
+                  <XAxis dataKey="bucket" tickLine={false} axisLine={false} fontSize={11} interval={0} />
                   <YAxis tickLine={false} axisLine={false} width={48} fontSize={12} tickFormatter={(v) => `₹${compact.format(v)}`} />
                   <ChartTooltip cursor={{ fillOpacity: 0.15 }} content={<ChartTooltipContent hideIndicator
                     formatter={(_, __, item) => (

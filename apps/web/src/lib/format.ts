@@ -31,3 +31,11 @@ export function daysOverdue(dueIso: string): number {
   today.setHours(0, 0, 0, 0)
   return Math.round((today.getTime() - due.getTime()) / 86_400_000)
 }
+
+/** "5 Dec 2026, 10:32 am": unambiguous (not 5/12 vs 12/5). */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return "—"
+  return new Date(iso).toLocaleString("en-IN", {
+    day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit",
+  })
+}

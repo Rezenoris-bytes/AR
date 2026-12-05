@@ -18,7 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { api, type Schemas, unwrap } from "@/lib/api/client"
-import { formatDate, formatPaise, rupeesToPaise } from "@/lib/format"
+import { formatDate, formatPaise, rupeesToPaise, formatDateTime } from "@/lib/format"
 import { orgKey } from "@/lib/org-query"
 
 type Item = Schemas["InboxItem"]
@@ -125,7 +125,7 @@ function InboxInner() {
                   {it.intent && <Badge variant="secondary">{INTENT_LABEL[it.intent] ?? it.intent}
                     {it.intent_confidence != null && ` · ${Math.round(it.intent_confidence * 100)}%`}</Badge>}
                   {it.actions.map((a) => <Badge key={a} variant="outline" className="text-xs">{a.replaceAll("_", " ")}</Badge>)}
-                  <span className="ml-auto text-xs text-muted-foreground">{new Date(it.created_at).toLocaleString("en-IN")}</span>
+                  <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(it.created_at)}</span>
                 </div>
                 <p className="whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{it.content}</p>
                 {it.ai_reason && <p className="text-xs text-muted-foreground">AI: {it.ai_reason}</p>}

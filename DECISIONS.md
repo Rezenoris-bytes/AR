@@ -27,3 +27,20 @@
 | 23 | 2026-12-04 | Header row auto-detected in the first 15 rows | Tally/Busy exports put company name + period above the header |
 | 24 | 2026-12-04 | Files on local disk under `orgs/{org_id}/...` (Docker volume shared by api + worker); move to Supabase Storage/S3 at deploy | Simple now, same paths later |
 | 25 | 2026-12-04 | TanStack Table **v9** (`useTable` + `tableFeatures({})`), server-side paging | Installed version; API does filtering so RLS scopes every row |
+| 26 | 2026-12-05 | **Razorpay skipped for now**; invoices carry an optional payment link (manual, import column, or Zoho invoice URL) | Owner's direction: Zoho first. `payments.source` already allows `razorpay` for later |
+| 27 | 2026-12-05 | Everything per org is configurable: rules, templates (per language), custom fields, saved views, ageing buckets, send window, Sundays, rate limit, AI on/off + threshold, auto-reply | Owner's direction ("everything is customizable"); defaults are seeded and editable |
+| 28 | 2026-12-05 | Reminder dedupe key = invoice + offset + **scheduled date**; a missed slot can still go out up to `REMINDER_CATCHUP_DAYS` (3) later | Never double-send, but a server outage or a closed send window doesn't silently drop reminders |
+| 29 | 2026-12-05 | Per run only the **latest** due rule per invoice is sent; one rule per offset | After an outage a customer gets one message, not three |
+| 30 | 2026-12-05 | Reminders mode off → dry_run → live, default **off**; skipped sends are recorded with a reason | Owners can see exactly what would happen before anything is sent |
+| 31 | 2026-12-05 | Template language follows the customer (`en` fallback); a template line whose variables are all empty is dropped | No "Pay here: " line when an invoice has no link |
+| 32 | 2026-12-05 | Custom field values stored as strings in a `custom` JSONB column; filters `cf=key:value` | One schema for any tracker layout (salesperson, remarks, region…) without migrations |
+| 33 | 2026-12-05 | Saved views store the filter JSON and are applied **server-side** (`view_id`) | Same results in the list, exports and counts; RLS still scopes every row |
+| 34 | 2026-12-05 | Re-import / Zoho sync record a `payments` row when the paid amount goes up | Collections reports and timelines include payments made outside the app |
+| 35 | 2026-12-05 | AI classifier: Claude Haiku via structured output, low effort, cached system prompt; no key → everything goes to the inbox | Cheap and fast; the app works without AI |
+| 36 | 2026-12-05 | Paid claim → reminders paused 3 days + inbox; dispute → invoice disputed + inbox; promise → reminders wait until the promised date, missed promises checked hourly | A person confirms money claims; customers aren't chased while a promise is open |
+| 37 | 2026-12-05 | Messages from numbers not linked to any org are ignored and audited with the last 4 digits only | No cross-tenant guessing; minimal personal data |
+| 38 | 2026-12-05 | Several invoices of one customer can each get a reminder the same day | Simpler and explicit per invoice; can be grouped later |
+| 39 | 2026-12-05 | A repeated manual payment reference (UTR/cheque no.) returns 409 | Almost always the same payment entered twice |
+| 40 | 2026-12-05 | JSON logs with request_id / org_id / user_id; Sentry errors only, no bodies, locals or user info | Debug per tenant without sending customer phones or messages abroad |
+| 41 | 2026-12-05 | API refuses to start in production with unsafe settings (dev login, dev key, owner DB role, missing webhook secrets, localhost CORS) | Misconfiguration fails loudly at deploy, not with customer data |
+| 42 | 2026-12-05 | Prod: Supabase Mumbai (session pooler, custom roles), API/worker/beat on an India VPS with Docker + Caddy, web on Vercel | Data stays in India; one small server is enough for the MVP |
