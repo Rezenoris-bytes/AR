@@ -10,3 +10,4 @@ out/
 *.log
 storage/
 deploy.env
+backups/

@@ -1,5 +1,6 @@
-# Production on one server in India (e.g. AWS EC2 ap-south-1 / Mumbai). Database = RDS or Supabase (Mumbai).
-# Web runs here too (service `web`, profile "web"); skip the profile if you host the web app on Vercel.
+# Production on one server in India (e.g. AWS EC2 ap-south-1 / Mumbai).
+# Profiles:  web = Next.js on this server · db = Postgres on this server (cheapest; otherwise RDS/Supabase).
+#   Free-tier / single small server:  ... --profile web --profile db up -d --build
 #   cp deploy.env.example deploy.env   # fill in, chmod 600, never commit
 #   docker compose -f docker-compose.prod.yml --env-file deploy.env up -d --build
 #   With the web app on this server:  ... --profile web up -d --build
@@ -15,11 +16,30 @@ x-api: &api
   restart: unless-stopped
   depends_on:
     redis: { condition: service_healthy }
+    postgres: { condition: service_healthy, required: false }
 
 services:
+  postgres:
+    profiles: ["db"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-}  # the image refuses to start if empty
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:-}
+      APP_USER_PASSWORD: ${APP_USER_PASSWORD:-}
+    # sized for a 2 GB server; raise shared_buffers on bigger machines
+    command: postgres -c shared_buffers=128MB -c max_connections=60 -c work_mem=4MB -c maintenance_work_mem=64MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init-prod.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d collect"]
+      interval: 5s
+      retries: 20
+
   redis:
     image: redis:7-alpine
-    command: redis-server --appendonly yes
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
     volumes: ["redisdata:/data"]
     restart: unless-stopped
     healthcheck:
@@ -34,9 +54,10 @@ services:
 
   api:
     <<: *api
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips '*'
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-2} --proxy-headers --forwarded-allow-ips '*'
     depends_on:
       redis: { condition: service_healthy }
+      postgres: { condition: service_healthy, required: false }
       migrate: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -46,9 +67,10 @@ services:
 
   worker:
     <<: *api
-    command: celery -A app.worker.celery_app worker -l info --concurrency 4
+    command: celery -A app.worker.celery_app worker -l info --concurrency ${CELERY_CONCURRENCY:-4}
     depends_on:
       redis: { condition: service_healthy }
+      postgres: { condition: service_healthy, required: false }
       migrate: { condition: service_completed_successfully }
 
   beat:  # exactly one beat process, or reminders are scheduled twice (dedupe would still stop double sends)
@@ -79,6 +101,7 @@ services:
     depends_on: [api]
 
 volumes:
+  pgdata:
   storage:
   redisdata:
   caddydata:

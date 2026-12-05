@@ -47,3 +47,4 @@
 | 43 | 2026-12-05 | Custom field type **tags** (several labels per customer/invoice, JSON array, case-insensitive, optional fixed list, max 20) | Owner: teams tag and filter their own way (region, key account, slow payer) |
 | 44 | 2026-12-05 | Invoices filter by **customer** fields (`ccf=region:South`), saved views can store them; invoice imports can fill customer fields (`customer:<key>` mapping) | Region lives on the customer, trackers have one row per invoice |
 | 45 | 2026-12-05 | Dashboard breakdown by any dropdown/tags/text field; tag rows can add up to more than the total (shown in the card) | One generic report instead of a fixed "by region" screen |
+| 46 | 2026-12-05 | Free-tier deploy: everything incl. Postgres on one t3.small (`--profile db`), roles created from env passwords, nightly pg_dump + EBS snapshots | New AWS accounts get credits for 6 months; RDS + t3.medium would use them up in ~3–4 |

@@ -22,6 +22,67 @@ You need: an AWS account, a domain (e.g. from GoDaddy or Route 53), a free Supab
 
 ---
 
+## Free-tier setup (start here for a pilot)
+
+**How "free" works on AWS today.** Accounts opened **after 15 July 2025** get up to **US$200 in credits**
+(US$100 at sign-up + up to US$100 for trying services). If you pick the **Free plan** at sign-up you are never charged;
+it ends after **6 months or when the credits run out**, whichever is first. Then you click *Upgrade to Paid plan*
+to keep running (and start paying). Accounts opened before that date keep the old 12-month free tier
+(t2/t3.micro + RDS micro, 750 h/month each). Check the current rules on the AWS Free Tier page; they change.
+
+**What to run so the credits last 6 months:** one small server with *everything* on it, including Postgres:
+
+| | Free-tier setup | Full setup (below) |
+|---|---|---|
+| Server | EC2 **t3.small** or **t4g.small** (2 GB, marked *Free tier eligible*) | t3.medium |
+| Database | Postgres container on the same server (`--profile db`) + nightly backups | RDS |
+| Approx. cost from credits | ~US$22–25/month (server ~16, 30 GB disk ~3, public IP ~4) | ~US$50–60/month |
+| Lasts on US$200 credits | the full 6 months of the Free plan | ~3–4 months |
+
+Do **not** pick t3.micro / t4g.micro (1 GB): the app plus database will run out of memory.
+
+Steps (the full guide below explains each one; differences are listed here):
+1. Create the AWS account, choose **Free plan**, region **Mumbai**. Create an **AWS Budget** of US$5 with email alert
+   (also earns credits) and turn on MFA for the root user.
+2. Security group `collect-app` only (HTTP/HTTPS). **Skip RDS and `collect-db`.**
+3. Launch EC2 **t3.small** (or t4g.small), Ubuntu 24.04, 30 GB gp3, IAM role `AmazonSSMManagedInstanceCore`,
+   Elastic IP. Install Docker and clone the repo as in step 3 below, then add swap (needed while building):
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+4. Supabase (login) and DNS exactly as steps 4–5 below.
+5. `deploy.env`: fill the **Postgres on THIS server** block:
+   ```bash
+   openssl rand -hex 24   # run three times: POSTGRES_SUPERUSER_PASSWORD, APP_OWNER_PASSWORD, APP_USER_PASSWORD
+   ```
+   ```
+   DATABASE_URL=postgresql+psycopg://app_user:<APP_USER_PASSWORD>@postgres:5432/collect
+   MIGRATION_DATABASE_URL=postgresql+psycopg://app_owner:<APP_OWNER_PASSWORD>@postgres:5432/collect
+   API_WORKERS=1
+   CELERY_CONCURRENCY=2
+   ```
+   plus everything else from step 6 below.
+6. Start with both profiles:
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file deploy.env --profile web --profile db up -d --build
+   curl https://api.example.in/health
+   ```
+   The database roles are created automatically on first start (`infra/postgres/init-prod.sh`).
+7. **Backups (important, the database lives on this server):**
+   ```bash
+   crontab -e
+   # add:  30 2 * * * /home/ubuntu/collect-agent/scripts/backup-db.sh >> /home/ubuntu/backup.log 2>&1
+   ```
+   Also EC2 → *Lifecycle Manager* → daily snapshot of the server disk, keep 7. Optional: an S3 bucket in Mumbai
+   for off-server copies (`BACKUP_S3_BUCKET` in `deploy.env`, give the server's IAM role `s3:PutObject` on it).
+8. Around month 5: either upgrade to the Paid plan (same setup ≈ ₹2,000/month), or move to the full setup.
+
+Moving to RDS later: `scripts/backup-db.sh`, then `pg_restore` the dump into RDS, change the two URLs in `deploy.env`,
+drop `--profile db`.
+
+---
+
 ## 1. Network and security groups
 In the AWS console, region **Asia Pacific (Mumbai) ap-south-1**. Use the default VPC.
 
