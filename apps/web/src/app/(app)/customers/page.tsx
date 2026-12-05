@@ -44,7 +44,7 @@ export default function CustomersPage() {
 
   const columns = useMemo<Col<Customer>[]>(() => [
     { header: "Name", cell: ({ row }) => (
-      <div><div className="font-medium">{row.original.name}</div>
+      <div><Link href={`/customers/${row.original.id}`} className="font-medium hover:underline">{row.original.name}</Link>
         {row.original.gstin && <div className="font-mono text-xs text-muted-foreground">{row.original.gstin}</div>}</div>) },
     { header: "Mobile", cell: ({ row }) => row.original.phone_e164
       ? <span className="font-mono text-sm">{row.original.phone_e164}</span>

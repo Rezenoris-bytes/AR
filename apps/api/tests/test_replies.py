@@ -213,3 +213,15 @@ def test_handle_reply_is_isolated(client, setup, monkeypatch):
     with tenant_session(uuid.UUID(other)) as db:
         assert replies.handle_reply(db, uuid.UUID(other), mid, FakeClassifier(intent="promise", confidence=1)) == {
             "skipped": True}
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ANTHROPIC_LIVE_KEY"), reason="live AI eval needs ANTHROPIC_LIVE_KEY")
+def test_live_reply_eval_at_least_90_percent(monkeypatch):
+    import os
+
+    from scripts import eval_replies
+
+    monkeypatch.setattr("app.services.ai.get_settings",
+                        lambda: type("S", (), {"anthropic_api_key": os.environ["ANTHROPIC_LIVE_KEY"],
+                                               "ai_model": "claude-haiku-5-5"})())
+    assert eval_replies.main() == 0

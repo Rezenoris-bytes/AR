@@ -51,6 +51,13 @@ export function ExcelImport() {
     onError: (e) => toast.error(e.message),
   })
 
+  const sheetM = useMutation({
+    mutationFn: (sheet: string) => unwrap(api.POST("/imports/{import_id}/sheet", {
+      params: { path: { import_id: imp!.id } }, body: { sheet } })),
+    onSuccess: (d) => { setImp(d); setMapping(d.suggested_mapping ?? {}) },
+    onError: (e) => toast.error(e.message),
+  })
+
   const running = imp && ["queued", "running"].includes(imp.status)
   useQuery({
     queryKey: orgKey("import-poll", imp?.id),
@@ -108,6 +115,17 @@ export function ExcelImport() {
           <CardDescription>{imp.total_rows.toLocaleString("en-IN")} rows found. Match your columns. We guessed where we could.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          {(imp.sheets?.length ?? 0) > 1 && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">Sheet</span>
+              <Tabs value={imp.sheet ?? undefined} onValueChange={(v) => sheetM.mutate(v)}>
+                <TabsList className="h-auto flex-wrap">
+                  {imp.sheets!.map((s) => <TabsTrigger key={s} value={s} disabled={sheetM.isPending}>{s}</TabsTrigger>)}
+                </TabsList>
+              </Tabs>
+              <span className="text-muted-foreground">We picked the tab that looks like invoice data; choose another if needed.</span>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {imp.fields.map((f) => {
               const req = imp.required.includes(f)
@@ -116,7 +134,7 @@ export function ExcelImport() {
               return (
                 <div key={f} className="space-y-1">
                   <div className="flex items-center gap-2 text-sm font-medium">
-                    {LABELS[f] ?? f}
+                    {imp.field_labels?.[f] ?? LABELS[f] ?? f}
                     {req && <Badge variant="secondary" className="text-[10px]">required</Badge>}
                     {imp.kind === "invoices" && either && <Badge variant="outline" className="text-[10px]">{either}</Badge>}
                   </div>
@@ -138,7 +156,7 @@ export function ExcelImport() {
                 <TableHeader><TableRow>{imp.columns.map((c) => (
                   <TableHead key={c} className="whitespace-nowrap">{c}
                     {Object.entries(mapping).filter(([, v]) => v === c).map(([k]) => (
-                      <div key={k} className="text-[10px] font-normal text-primary">→ {LABELS[k] ?? k}</div>))}
+                      <div key={k} className="text-[10px] font-normal text-primary">→ {imp.field_labels?.[k] ?? LABELS[k] ?? k}</div>))}
                   </TableHead>))}</TableRow></TableHeader>
                 <TableBody>{imp.preview.map((r, i) => (
                   <TableRow key={i}>{r.map((c, j) => <TableCell key={j} className="whitespace-nowrap">{c ?? ""}</TableCell>)}</TableRow>
@@ -181,6 +199,12 @@ export function ExcelImport() {
             </div>
           ))}
         </div>
+        {imp.status === "done" && (Number(imp.meta?.skipped ?? 0) > 0 || Number(imp.meta?.payments ?? 0) > 0) && (
+          <p className="text-sm text-muted-foreground">
+            {Number(imp.meta?.skipped ?? 0) > 0 && `${imp.meta?.skipped} draft/cancelled invoices skipped. `}
+            {Number(imp.meta?.payments ?? 0) > 0 && `${imp.meta?.payments} new payments recorded (balance went down since the last import).`}
+          </p>
+        )}
         {imp.error_message && <p className="text-sm text-red-600">{imp.error_message}</p>}
         {errs.length > 0 && (
           <div className="rounded-lg border">

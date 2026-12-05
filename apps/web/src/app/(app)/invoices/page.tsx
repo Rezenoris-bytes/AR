@@ -1,23 +1,26 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
-import { Plus, Search, Upload, X } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { BookmarkPlus, Plus, Search, Trash2, Upload, X } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useMemo, useState } from "react"
 
+import { formatCustom, useCustomFields } from "@/components/custom-fields"
 import { type Col, DataTable } from "@/components/data-table"
 import { EditInvoiceDialog, NewInvoiceDialog } from "@/components/invoice-dialog"
 import { PageHeader } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { api, type Schemas, unwrap } from "@/lib/api/client"
 import { daysOverdue, formatDate, formatPaise } from "@/lib/format"
 import { orgKey } from "@/lib/org-query"
 import { useDebounced } from "@/lib/use-debounced"
+import { toast } from "sonner"
 
 type Invoice = Schemas["InvoiceOut"]
 const PAGE = 25
@@ -26,6 +29,15 @@ function InvoicesInner() {
   const params = useSearchParams()
   const router = useRouter()
   const customer = params.get("customer") ?? undefined
+  const viewId = params.get("view") ?? undefined
+  const qc = useQueryClient()
+  const fields = useCustomFields("invoice")
+  const views = useQuery({ queryKey: orgKey("saved-views"), queryFn: () => unwrap(api.GET("/saved-views")) })
+  const view = views.data?.find((v) => v.id === viewId)
+  const [cf, setCf] = useState<Record<string, string>>({})
+  const [overdue, setOverdue] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [viewName, setViewName] = useState("")
   const [status, setStatus] = useState("open")
   const [q, setQ] = useState("")
   const query = useDebounced(q, 250)
@@ -34,10 +46,12 @@ function InvoicesInner() {
   const [editing, setEditing] = useState<Invoice | null>(null)
 
   const list = useQuery({
-    queryKey: orgKey("invoices", status, query, customer, page),
+    queryKey: orgKey("invoices", status, query, customer, page, viewId, cf, overdue),
     queryFn: () => unwrap(api.GET("/invoices", { params: { query: {
       status: status === "open" || status === "all" ? undefined : status,
-      open_only: status === "open", q: query || undefined, customer_id: customer, limit: PAGE, offset: page * PAGE,
+      open_only: status === "open", overdue_only: overdue || undefined, q: query || undefined, customer_id: customer,
+      view_id: viewId, cf: Object.entries(cf).filter(([, v]) => v).map(([k, v]) => `${k}:${v}`),
+      limit: PAGE, offset: page * PAGE,
     } } })),
     placeholderData: (p) => p,
   })
@@ -49,7 +63,7 @@ function InvoicesInner() {
       <Link className="hover:underline" href={`/invoices?customer=${row.original.customer_id}`}>{row.original.customer_name}</Link>) },
     { header: "Invoice date", cell: ({ row }) => formatDate(row.original.issue_date) },
     { header: "Due", cell: ({ row }) => {
-      const d = daysOverdue(row.original.due_date)
+      const d = row.original.days_overdue || daysOverdue(row.original.due_date)
       const open = row.original.outstanding_paise > 0 && row.original.status !== "written_off"
       return <div>{formatDate(row.original.due_date)}
         {open && d > 0 && <div className="text-xs font-medium text-red-600">{d} days overdue</div>}
@@ -60,14 +74,33 @@ function InvoicesInner() {
     { header: "Outstanding", meta: { className: "text-right" }, cell: ({ row }) => (
       <span className="font-medium tabular-nums">{formatPaise(row.original.outstanding_paise)}</span>) },
     { header: "Status", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    ...(fields.data ?? []).filter((f) => f.show_in_list).map((f): Col<Invoice> => ({
+      header: f.label, cell: ({ row }) => <span className="text-sm">{formatCustom(f, row.original.custom?.[f.key])}</span> })),
     { header: "Source", cell: ({ row }) => <span className="text-xs capitalize text-muted-foreground">{row.original.source}</span> },
-  ], [setEditing])
+  ], [setEditing, fields.data])
+
+  const saveView = useMutation({
+    mutationFn: () => unwrap(api.POST("/saved-views", { body: { name: viewName.trim(), position: views.data?.length ?? 0, filters: {
+      status: status === "open" || status === "all" ? null : status, open_only: status === "open", overdue_only: overdue,
+      q: query || null, custom: Object.fromEntries(Object.entries(cf).filter(([, v]) => v)),
+    } } })),
+    onSuccess: (v) => { toast.success(`View "${v.name}" saved to the sidebar`); setSaving(false); setViewName("")
+      qc.invalidateQueries({ queryKey: ["org"] }); router.push(`/invoices?view=${v.id}`) },
+    onError: (e) => toast.error(e.message),
+  })
+  const deleteView = useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/saved-views/{view_id}", { params: { path: { view_id: id } } })),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["org"] }); router.push("/invoices") },
+  })
+  const selectFields = (fields.data ?? []).filter((f) => f.type === "select")
 
   return (
     <>
-      <PageHeader title="Invoices" description="Money owed to you, oldest due first.">
+      <PageHeader title={view ? view.name : "Invoices"} description={view ? "Saved view. Filters below narrow it further." : "Money owed to you, oldest due first."}>
         <div className="flex gap-2">
           <Button variant="outline" asChild><Link href="/imports"><Upload /> Import</Link></Button>
+          {view ? <Button variant="ghost" onClick={() => deleteView.mutate(view.id)}><Trash2 /> Delete view</Button>
+            : <Button variant="outline" onClick={() => setSaving(true)}><BookmarkPlus /> Save as view</Button>}
           <Button onClick={() => setCreating(true)}><Plus /> Add invoice</Button>
         </div>
       </PageHeader>
@@ -88,6 +121,16 @@ function InvoicesInner() {
             <SelectItem value="written_off">Written off</SelectItem>
           </SelectContent>
         </Select>
+        <Button variant={overdue ? "secondary" : "outline"} size="sm" onClick={() => { setOverdue(!overdue); setPage(0) }}>Overdue only</Button>
+        {selectFields.map((f) => (
+          <Select key={f.key} value={cf[f.key] || "__all__"} onValueChange={(v) => { setCf({ ...cf, [f.key]: v === "__all__" ? "" : v }); setPage(0) }}>
+            <SelectTrigger className="w-40"><SelectValue placeholder={f.label} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">All {f.label}</SelectItem>
+              {f.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        ))}
         {customer && (
           <Button variant="secondary" size="sm" onClick={() => router.push("/invoices")}>
             {list.data?.items[0]?.customer_name ?? "Customer"} <X />
@@ -98,6 +141,14 @@ function InvoicesInner() {
         onPageChange={setPage} loading={list.isLoading}
         empty={<span>No invoices. <Link className="underline" href="/imports">Import from Excel or Zoho Books</Link>.</span>} />
       <NewInvoiceDialog open={creating} onOpenChange={setCreating} />
+      <Dialog open={saving} onOpenChange={setSaving}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Save as view</DialogTitle>
+            <DialogDescription>Like a tab in your Excel tracker (e.g. CHENNAI, 90+ DAYS). It appears in the sidebar for your whole team.</DialogDescription></DialogHeader>
+          <Input autoFocus placeholder="View name" value={viewName} onChange={(e) => setViewName(e.target.value)} />
+          <DialogFooter><Button disabled={!viewName.trim() || saveView.isPending} onClick={() => saveView.mutate()}>Save</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <EditInvoiceDialog invoice={editing} onOpenChange={(o) => !o && setEditing(null)} />
     </>
   )

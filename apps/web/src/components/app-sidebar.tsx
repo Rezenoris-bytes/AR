@@ -1,12 +1,12 @@
 "use client"
 
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Building2, Check, ChevronsUpDown, FileText, Inbox, IndianRupee, LayoutDashboard, LogOut, Plus,
-  Settings, Upload, Users,
+  Settings, Table2, Upload, Users,
 } from "lucide-react"
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useState } from "react"
 
 import { CreateOrgForm } from "@/components/create-org-form"
@@ -19,7 +19,8 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu,
   SidebarMenuButton, SidebarMenuItem, SidebarRail,
 } from "@/components/ui/sidebar"
-import type { Schemas } from "@/lib/api/client"
+import { api, type Schemas, unwrap } from "@/lib/api/client"
+import { orgKey } from "@/lib/org-query"
 import { setActiveOrg, signOut } from "@/lib/auth"
 
 const NAV = [
@@ -42,6 +43,8 @@ export function AppSidebar({ email, active, memberships }: Props) {
   const router = useRouter()
   const qc = useQueryClient()
   const [creating, setCreating] = useState(false)
+  const search = useSearchParams()
+  const views = useQuery({ queryKey: orgKey("saved-views"), queryFn: () => unwrap(api.GET("/saved-views")) })
 
   function switchOrg(id: string) {
     setActiveOrg(id)
@@ -92,13 +95,27 @@ export function AppSidebar({ email, active, memberships }: Props) {
           <SidebarMenu>
             {NAV.map((n) => (
               <SidebarMenuItem key={n.href}>
-                <SidebarMenuButton asChild isActive={pathname.startsWith(n.href)} tooltip={n.label}>
+                <SidebarMenuButton asChild isActive={pathname.startsWith(n.href) && !(n.href === "/invoices" && search.get("view"))} tooltip={n.label}>
                   <Link href={n.href}><n.icon /><span>{n.label}</span></Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}
           </SidebarMenu>
         </SidebarGroup>
+        {(views.data?.length ?? 0) > 0 && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Views</SidebarGroupLabel>
+            <SidebarMenu>
+              {views.data!.map((v) => (
+                <SidebarMenuItem key={v.id}>
+                  <SidebarMenuButton asChild isActive={pathname === "/invoices" && search.get("view") === v.id} tooltip={v.name}>
+                    <Link href={`/invoices?view=${v.id}`}><Table2 /><span>{v.name}</span></Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       <SidebarFooter>
