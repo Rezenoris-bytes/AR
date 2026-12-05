@@ -30,7 +30,7 @@ ROLES = ("owner", "admin", "member", "viewer")
 INVOICE_STATUSES = ("pending", "partially_paid", "paid", "disputed", "written_off")
 SOURCES = ("excel", "csv", "zoho", "tally", "manual")
 CHANNELS = ("whatsapp", "voice", "sms", "email")
-PAYMENT_SOURCES = ("razorpay", "bank", "zoho", "tally", "manual")
+PAYMENT_SOURCES = ("razorpay", "bank", "zoho", "tally", "manual", "excel", "csv")
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -106,6 +106,13 @@ class OrgSettings(Base):
     send_window_end: Mapped[time] = mapped_column(Time, server_default=text("'19:00'"))
     skip_sundays: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     default_language: Mapped[str] = mapped_column(String(8), server_default="en")
+    business_display_name: Mapped[str | None] = mapped_column(String(200))
+    reminders_mode: Mapped[str] = mapped_column(String(10), server_default="dry_run")  # off|dry_run|live
+    max_messages_per_minute: Mapped[int] = mapped_column(Integer, server_default=text("30"))
+    aging_buckets: Mapped[list] = mapped_column(JSONB, server_default=text("'[30, 60, 90]'::jsonb"))
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    ai_confidence_threshold: Mapped[float] = mapped_column(Float, server_default=text("0.7"))
+    auto_reply: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     updated_at: Mapped[datetime] = updated()
 
 
@@ -161,6 +168,7 @@ class Customer(Base):
     opt_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     opt_in_source: Mapped[str | None] = mapped_column(String(50))
     call_opt_in: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    custom: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))  # org-defined fields
     source: Mapped[str] = mapped_column(String(20), server_default="manual")
     external_id: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = created()
@@ -201,6 +209,8 @@ class Invoice(Base):
     payment_link_id: Mapped[str | None] = mapped_column(String(100))
     payment_link_url: Mapped[str | None] = mapped_column(Text)
     paused_until: Mapped[date | None] = mapped_column(Date)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    custom: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))  # org-defined fields
     source: Mapped[str] = mapped_column(String(20), server_default="manual")
     external_id: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = created()
@@ -259,7 +269,7 @@ class Interaction(Base):
         CheckConstraint(_in("channel", CHANNELS), name="channel_valid"),
         CheckConstraint(_in("direction", ("out", "in")), name="direction_valid"),
         CheckConstraint(
-            _in("status", ("queued", "sent", "delivered", "read", "failed", "received")),
+            _in("status", ("queued", "sent", "delivered", "read", "failed", "received", "dry_run", "skipped")),
             name="status_valid",
         ),
         CheckConstraint(
@@ -389,6 +399,74 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = created()
 
 
+# ---------------------------------------------------------------- customisation
+class CustomField(Base):
+    """Org-defined columns (e.g. Branch, Salesperson, Remarks) on invoices or customers."""
+
+    __tablename__ = "custom_fields"
+    __table_args__ = (
+        UniqueConstraint("org_id", "entity", "key"),
+        CheckConstraint(_in("entity", ("invoice", "customer")), name="entity_valid"),
+        CheckConstraint(_in("type", ("text", "number", "date", "select")), name="type_valid"),
+    )
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = org_fk()
+    entity: Mapped[str] = mapped_column(String(20), nullable=False)
+    key: Mapped[str] = mapped_column(String(50), nullable=False)
+    label: Mapped[str] = mapped_column(String(100), nullable=False)
+    type: Mapped[str] = mapped_column(String(20), server_default="text")
+    options: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    show_in_list: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    created_at: Mapped[datetime] = created()
+
+
+class SavedView(Base):
+    """Named filters shown in the sidebar, like the tabs of an Excel tracker (CHENNAI, CLOSED, ...)."""
+
+    __tablename__ = "saved_views"
+    __table_args__ = (UniqueConstraint("org_id", "name"),)
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = org_fk()
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    filters: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created()
+
+
+class Note(Base):
+    """Internal remarks on a customer or invoice (the CUST REMARKS column, but with history)."""
+
+    __tablename__ = "notes"
+    __table_args__ = (Index("ix_notes_org_customer_time", "org_id", "customer_id", "created_at"),)
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = org_fk()
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = created()
+
+
+class MessageTemplate(Base):
+    """Editable message text per org + language, mapped to a Meta-approved WhatsApp template."""
+
+    __tablename__ = "message_templates"
+    __table_args__ = (UniqueConstraint("org_id", "name", "language"),)
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = org_fk()
+    name: Mapped[str] = mapped_column(String(100), nullable=False)  # referenced by reminder_rules.template_name
+    language: Mapped[str] = mapped_column(String(8), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)  # {{customer_name}} {{amount}} ...
+    wa_template_name: Mapped[str | None] = mapped_column(String(100))  # name approved in Meta
+    wa_language_code: Mapped[str | None] = mapped_column(String(10))  # e.g. en, hi, en_US
+    param_order: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = updated()
+
+
 # Tables with a plain "org_id = current org" policy.
 TENANT_TABLES = (
     "org_settings",
@@ -402,4 +480,8 @@ TENANT_TABLES = (
     "disputes",
     "imports",
     "audit_logs",
+    "custom_fields",
+    "saved_views",
+    "notes",
+    "message_templates",
 )
