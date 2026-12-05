@@ -41,6 +41,12 @@ to keep running (and start paying). Accounts opened before that date keep the ol
 
 Do **not** pick t3.micro / t4g.micro (1 GB): the app plus database will run out of memory.
 
+**No domain yet?** Use the free *sslip.io* names, which point at your Elastic IP (dots become dashes):
+`API_DOMAIN=api.13-234-56-78.sslip.io` and `WEB_DOMAIN=app.13-234-56-78.sslip.io` (with your own IP).
+Caddy still gets real HTTPS certificates, so WhatsApp, Zoho and Supabase work. Skip the DNS step.
+When you buy a domain later: add the two A records, change `API_DOMAIN`, `WEB_DOMAIN`, `CORS_ORIGINS`, `WEB_URL`,
+`ZOHO_REDIRECT_URI` in `deploy.env`, re-run the `up -d --build` command, and update the URLs in Zoho, Meta and Supabase.
+
 Steps (the full guide below explains each one; differences are listed here):
 1. Create the AWS account, choose **Free plan**, region **Mumbai**. Create an **AWS Budget** of US$5 with email alert
    (also earns credits) and turn on MFA for the root user.
