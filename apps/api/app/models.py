@@ -489,3 +489,23 @@ TENANT_TABLES = (
     "notes",
     "message_templates",
 )
+
+
+class OrgInvite(Base):
+    """Link-based team invite. Only the SHA-256 of the link token is stored."""
+
+    __tablename__ = "org_invites"
+    __table_args__ = (Index("ix_org_invites_org", "org_id", "created_at"),)
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = org_fk()
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

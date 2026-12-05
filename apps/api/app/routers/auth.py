@@ -7,12 +7,22 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app import logs
-from app.auth import DUMMY_HASH, check_password, hash_password, mint_dev_token, mint_token
+from app.auth import DUMMY_HASH, check_password, hash_password, link_token_hash, mint_dev_token, mint_token
 from app.config import get_settings
 from app.db import set_tenant_context
 from app.deps import DB, CurrentUser
 from app.models import Membership, Organization, User
-from app.schemas import DevTokenIn, MembershipOut, MeOut, OrgOut, PasswordLoginIn, SignupIn, TokenOut
+from app.schemas import (
+    ChangePasswordIn,
+    DevTokenIn,
+    MembershipOut,
+    MeOut,
+    OrgOut,
+    PasswordLoginIn,
+    ResetPasswordIn,
+    SignupIn,
+    TokenOut,
+)
 
 router = APIRouter(tags=["auth"])
 log = logging.getLogger(__name__)
@@ -112,6 +122,33 @@ def dev_token(body: DevTokenIn) -> TokenOut:
     if not s.auth_dev_mode or s.env == "production":
         raise HTTPException(404)
     return TokenOut(access_token=mint_dev_token(body.email))
+
+
+@router.post("/auth/reset-password", response_model=TokenOut)
+def reset_password(body: ResetPasswordIn, db: DB) -> TokenOut:
+    """Use a reset link (from an owner/admin, or the server command) to set a new password. Logs you in."""
+    uid = db.scalar(text("SELECT use_password_reset(:h, :p)"),
+                    {"h": link_token_hash(body.token), "p": hash_password(body.password)})
+    if uid is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "This reset link is invalid, used or expired. Ask for a new one."
+        )
+    set_tenant_context(db, user_id=uid)
+    email = db.scalar(select(User.email).where(User.id == uid))
+    _record_failure(email, reset=True)
+    return _token(uid, email)
+
+
+@router.post("/auth/change-password", status_code=204)
+def change_password(body: ChangePasswordIn, user: CurrentUser) -> None:
+    email = (user.email or "").lower()
+    if _too_many_failures(email):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again in 15 minutes.")
+    row = user.db.execute(text("SELECT user_id, password_hash FROM auth_lookup(:e)"), {"e": email}).first()
+    if row is None or row.user_id != user.user_id or not check_password(body.current_password, row.password_hash):
+        _record_failure(email)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong")
+    user.db.scalar(text("SELECT set_own_password(:p)"), {"p": hash_password(body.new_password)})
 
 
 @router.get("/me", response_model=MeOut)

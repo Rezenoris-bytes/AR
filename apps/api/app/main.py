@@ -23,6 +23,7 @@ from app.routers import (
     notes,
     orgs,
     reminders,
+    team,
     webhooks,
 )
 from app.routers import settings as settings_router
@@ -43,6 +44,7 @@ app.add_middleware(
 
 for r in (
     auth.router,
+    team.router,
     orgs.router,
     customers.router,
     invoices.router,

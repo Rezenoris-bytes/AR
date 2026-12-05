@@ -3,8 +3,8 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useQueryClient } from "@tanstack/react-query"
 import { IndianRupee } from "lucide-react"
-import { useRouter } from "next/navigation"
-import { useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Suspense, useState } from "react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { authMode, signIn, signUp } from "@/lib/auth"
+import { authMode, safeNext, signIn, signUp } from "@/lib/auth"
 
 const schema = z.object({
   email: z.email("Enter a valid email"),
@@ -21,12 +21,18 @@ const schema = z.object({
 })
 
 export default function LoginPage() {
+  return <Suspense><LoginInner /></Suspense>
+}
+
+function LoginInner() {
   const router = useRouter()
+  const params = useSearchParams()
+  const next = safeNext(params.get("next"))
   const qc = useQueryClient()
-  const [mode, setMode] = useState<"signin" | "signup">("signin")
+  const [mode, setMode] = useState<"signin" | "signup">(params.get("mode") === "signup" ? "signup" : "signin")
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: params.get("email") ?? "", password: "" },
   })
 
   async function onSubmit(v: z.infer<typeof schema>) {
@@ -38,7 +44,7 @@ export default function LoginPage() {
         await signIn(v.email, v.password)
       }
       qc.clear()
-      router.replace("/dashboard")
+      router.replace(next)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -72,7 +78,7 @@ export default function LoginPage() {
                 <FormField control={form.control} name="password" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Password</FormLabel>
-                    <FormControl><Input type="password" {...field} /></FormControl>
+                    <FormControl><Input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )} />
@@ -88,6 +94,11 @@ export default function LoginPage() {
               <button className="underline" onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
                 {mode === "signin" ? "Create an account" : "Sign in"}
               </button>
+            </p>
+          )}
+          {authMode === "password" && mode === "signin" && (
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Forgot your password? Ask your organisation&apos;s owner or admin for a reset link.
             </p>
           )}
         </CardContent>

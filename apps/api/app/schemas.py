@@ -46,6 +46,16 @@ class SignupIn(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)
+
+
 class TokenOut(BaseModel):
     access_token: str
 
@@ -54,6 +64,45 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     email: str
     role: str
+
+
+class MemberRoleIn(BaseModel):
+    role: str = Field(pattern="^(owner|admin|member|viewer)$")
+
+
+class InviteIn(BaseModel):
+    email: EmailStr
+    role: str = Field(default="member", pattern="^(admin|member|viewer)$")
+
+
+class InviteOut(ORM):
+    id: uuid.UUID
+    email: str
+    role: str
+    created_at: datetime
+    expires_at: datetime
+    expired: bool = False
+
+
+class InviteCreatedOut(BaseModel):
+    invite: InviteOut
+    link: str
+
+
+class InvitePreviewOut(BaseModel):
+    org_name: str
+    email: str
+    role: str
+    status: str  # valid | expired | used | revoked
+
+
+class InviteAcceptIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+
+
+class LinkOut(BaseModel):
+    link: str
+    expires_at: datetime
 
 
 # ---- customers

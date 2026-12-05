@@ -84,6 +84,12 @@ export async function signUp(email: string, password: string): Promise<{ needsCo
   return { needsConfirm: !data.session }
 }
 
+/** Use a one-time reset link's token to set a new password; signs in on success. */
+export async function resetPassword(token: string, password: string): Promise<void> {
+  if (authMode === "supabase") throw new Error("Password reset links need the built-in login")
+  return tokenFrom("/auth/reset-password", { token, password })
+}
+
 export async function signOut(): Promise<void> {
   if (authMode === "supabase") await sb().auth.signOut()
   window.localStorage.removeItem(TOKEN_KEY)
@@ -95,3 +101,8 @@ export const ORG_KEY = "collect.orgId"
 export const getActiveOrg = () =>
   typeof window === "undefined" ? null : window.localStorage.getItem(ORG_KEY)
 export const setActiveOrg = (id: string) => window.localStorage.setItem(ORG_KEY, id)
+
+/** Only same-site paths, so a crafted link can't send people elsewhere after login. */
+export function safeNext(v: string | null): string {
+  return v && v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") ? v : "/dashboard"
+}

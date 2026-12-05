@@ -68,6 +68,16 @@ def mint_dev_token(email: str, ttl_hours: int = 24) -> str:
     return mint_token(sub, email, ttl_hours)
 
 
+def new_link_token() -> tuple[str, str]:
+    """(token for the link, SHA-256 hex stored in the database)."""
+    t = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+    return t, link_token_hash(t)
+
+
+def link_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 # Passwords: scrypt from the standard library. Stored as scrypt$n$r$p$salt$hash (base64).
 _N, _R, _P = 2**14, 8, 1
 
