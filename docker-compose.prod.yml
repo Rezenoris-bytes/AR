@@ -1,7 +1,9 @@
-# Production on an India VPS (e.g. AWS ap-south-1 / Mumbai). Database = Supabase Mumbai; web = Vercel.
+# Production on one server in India (e.g. AWS EC2 ap-south-1 / Mumbai). Database = RDS or Supabase (Mumbai).
+# Web runs here too (service `web`, profile "web"); skip the profile if you host the web app on Vercel.
 #   cp deploy.env.example deploy.env   # fill in, chmod 600, never commit
 #   docker compose -f docker-compose.prod.yml --env-file deploy.env up -d --build
-# Caddy terminates TLS for API_DOMAIN (DNS A record must point at this server first).
+#   With the web app on this server:  ... --profile web up -d --build
+# Caddy terminates TLS for API_DOMAIN (and WEB_DOMAIN). DNS A records must point at this server first.
 x-api: &api
   build: ./apps/api
   env_file: deploy.env
@@ -53,11 +55,23 @@ services:
     <<: *api
     command: celery -A app.worker.celery_app beat -l info --schedule /data/storage/celerybeat-schedule
 
+  web:
+    profiles: ["web"]
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.prod
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    restart: unless-stopped
+
   caddy:
     image: caddy:2-alpine
     ports: ["80:80", "443:443"]
     environment:
       API_DOMAIN: ${API_DOMAIN}
+      WEB_DOMAIN: ${WEB_DOMAIN:-}
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data

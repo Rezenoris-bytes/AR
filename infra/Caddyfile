@@ -5,3 +5,9 @@
 	}
 	reverse_proxy api:8000
 }
+
+# Only used when the web app runs on this server (--profile web) and WEB_DOMAIN is set.
+{$WEB_DOMAIN:localhost} {
+	encode gzip
+	reverse_proxy web:3000
+}

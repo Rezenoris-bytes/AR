@@ -64,6 +64,9 @@ public dev key, the database URL is not `app_user`, the WhatsApp webhook secrets
 AI accuracy check (20 Hindi/English/Hinglish samples, needs `ANTHROPIC_API_KEY`): `cd apps/api && uv run python -m scripts.eval_replies`
 
 ## Deploy (India)
+**AWS (Mumbai):** step-by-step guide in [`docs/deploy-aws.md`](docs/deploy-aws.md) (EC2 + RDS + Docker, ~₹5,000/month).
+
+Other option:
 - **Database: Supabase, region Mumbai (ap-south-1).** SQL editor → run `infra/postgres/supabase.sql` with your own
   passwords. Connection strings: *Session pooler* (port 5432), user `app_user.<project-ref>` / `app_owner.<project-ref>`.
   Auth → enable email login; copy the project URL and anon key.
