@@ -16,6 +16,9 @@ os.environ.update(
     SECRETS_ENCRYPTION_KEY="kQ4sP1a8h0m3Tq0W5n1p2c3r4s5t6u7v8w9x0y1z2A0=",
     ZOHO_CLIENT_ID="",
     ZOHO_CLIENT_SECRET="",
+    WHATSAPP_APP_SECRET="test-app-secret",
+    WHATSAPP_VERIFY_TOKEN="test-verify-token",
+    ANTHROPIC_API_KEY="",
 )
 
 import pytest

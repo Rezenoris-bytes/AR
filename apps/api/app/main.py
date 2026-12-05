@@ -7,13 +7,17 @@ from app.db import new_session
 from app.routers import (
     activity,
     auth,
+    collections,
     customers,
     customise,
+    dashboard,
     imports,
     integrations,
     invoices,
     notes,
     orgs,
+    reminders,
+    webhooks,
 )
 from app.routers import settings as settings_router
 
@@ -33,7 +37,8 @@ app.add_middleware(
 )
 
 for r in (auth.router, orgs.router, customers.router, invoices.router, activity.router, imports.router,
-          integrations.router, settings_router.router, customise.router, notes.router):
+          integrations.router, settings_router.router, customise.router, notes.router,
+          reminders.router, webhooks.router, collections.router, dashboard.router):
     app.include_router(r)
 
 

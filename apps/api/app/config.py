@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     zoho_redirect_uri: str = "http://localhost:8000/integrations/zoho/callback"
     web_url: str = "http://localhost:3000"
 
+    # Meta WhatsApp Cloud API. One Meta app for the platform; each org stores its own
+    # phone_number_id + access token (encrypted). The app secret signs webhooks.
+    whatsapp_app_secret: str | None = None
+    whatsapp_verify_token: str | None = None
+    graph_api_url: str = "https://graph.facebook.com/v23.0"
+    # How many days late a reminder may still go out (covers Sundays / outside-window days).
+    reminder_catchup_days: int = 3
+
+    # AI reply classification (Claude Haiku). Without a key, every reply goes to the human inbox.
+    anthropic_api_key: str | None = None
+    ai_model: str = "claude-haiku-5-5"
+
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None
 
