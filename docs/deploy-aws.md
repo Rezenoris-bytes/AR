@@ -12,13 +12,13 @@ Everything runs in **AWS Mumbai** so customer data stays in India.
                                  ┌───────▼────────┐
                                  │ RDS PostgreSQL │  (not public)
                                  └────────────────┘
- Login: Supabase Auth (project in Mumbai). Only login data lives there.
+ Login: built into the app (email + password; hashes stored in your own Postgres).
 ```
 
 Rough monthly cost (on-demand, check the AWS pricing calculator): EC2 t3.medium ~US$30–35, RDS db.t4g.micro + 20 GB ~US$15–20,
 Elastic IP/EBS/backups a few dollars. About **US$50–60 (≈ ₹4,500–5,000)**. Savings Plans / reserved instances cut it by ~30–40%.
 
-You need: an AWS account, a domain (e.g. from GoDaddy or Route 53), a free Supabase account (login only), ~1–2 hours.
+You need: an AWS account, a domain (e.g. from GoDaddy or Route 53), ~1–2 hours.
 
 ---
 
@@ -43,9 +43,9 @@ Do **not** pick t3.micro / t4g.micro (1 GB): the app plus database will run out 
 
 **No domain yet?** Use the free *sslip.io* names, which point at your Elastic IP (dots become dashes):
 `API_DOMAIN=api.13-234-56-78.sslip.io` and `WEB_DOMAIN=app.13-234-56-78.sslip.io` (with your own IP).
-Caddy still gets real HTTPS certificates, so WhatsApp, Zoho and Supabase work. Skip the DNS step.
+Caddy still gets real HTTPS certificates, so WhatsApp and Zoho work. Skip the DNS step.
 When you buy a domain later: add the two A records, change `API_DOMAIN`, `WEB_DOMAIN`, `CORS_ORIGINS`, `WEB_URL`,
-`ZOHO_REDIRECT_URI` in `deploy.env`, re-run the `up -d --build` command, and update the URLs in Zoho, Meta and Supabase.
+`ZOHO_REDIRECT_URI` in `deploy.env`, re-run the `up -d --build` command, and update the URLs in Zoho and Meta.
 
 Steps (the full guide below explains each one; differences are listed here):
 1. Create the AWS account, choose **Free plan**, region **Mumbai**. Create an **AWS Budget** of US$5 with email alert
@@ -57,7 +57,7 @@ Steps (the full guide below explains each one; differences are listed here):
    sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
    ```
-4. Supabase (login) and DNS exactly as steps 4–5 below.
+4. DNS exactly as step 5 below (skip it with sslip.io). Login needs no outside service (step 4).
 5. `deploy.env`: fill the **Postgres on THIS server** block:
    ```bash
    openssl rand -hex 24   # run three times: POSTGRES_SUPERUSER_PASSWORD, APP_OWNER_PASSWORD, APP_USER_PASSWORD
@@ -148,11 +148,11 @@ git clone https://github.com/Rezenoris-bytes/AR.git ~/collect-agent
 ```
 (The repository is private: use a GitHub fine-grained token with read access when git asks for a password, or a deploy key.)
 
-## 4. Login: Supabase Auth
-supabase.com → New project → region **Mumbai (ap-south-1)**. Authentication → enable Email. Copy:
-- Project URL → `SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_URL`
-- anon key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- Authentication → URL configuration → Site URL `https://app.example.in`
+## 4. Login
+Built in: people sign up on the login page with email + password (hashed with scrypt, stored in your Postgres).
+In `deploy.env` set `AUTH_JWT_SECRET` (`openssl rand -hex 32`). After you and your team have signed up,
+set `ALLOW_SIGNUP=false` and run `docker compose ... up -d` so strangers can't create accounts.
+After 10 wrong passwords an email is locked for 15 minutes.
 
 ## 5. DNS
 At your domain provider, add two **A records** pointing to the Elastic IP:
@@ -168,7 +168,7 @@ Fill in:
 - `API_DOMAIN=api.example.in`, `WEB_DOMAIN=app.example.in`
 - `DATABASE_URL=postgresql+psycopg://app_user:<pw>@<rds-endpoint>:5432/collect?sslmode=require`
 - `MIGRATION_DATABASE_URL=postgresql+psycopg://app_owner:<pw>@<rds-endpoint>:5432/collect?sslmode=require`
-- `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `AUTH_JWT_SECRET` (`openssl rand -hex 32`), `ALLOW_SIGNUP=true` (set false after your team signs up)
 - `SECRETS_ENCRYPTION_KEY`: generate with
   `docker run --rm python:3.12-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"`
   **Back it up** (password manager and/or AWS Systems Manager → Parameter Store, SecureString). Lose it and all saved Zoho/WhatsApp connections must be redone.

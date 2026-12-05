@@ -1,18 +1,45 @@
 "use client"
 
 /**
- * Auth abstraction. Production: Supabase Auth (email + password / magic link).
- * Local dev without Supabase: the API's /auth/dev-token (AUTH_DEV_MODE=true).
- * FastAPI verifies the JWT either way; the web app only holds the access token.
+ * Auth abstraction.
+ * Default ("password"): the API's own /auth/signup and /auth/login (email + password).
+ * NEXT_PUBLIC_AUTH_MODE=dev: the API's /auth/dev-token, any email, no password (AUTH_DEV_MODE=true).
+ * Optional legacy: Supabase Auth when NEXT_PUBLIC_SUPABASE_URL and _ANON_KEY are set.
+ * FastAPI verifies the JWT in every case; the web app only holds the access token.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-const DEV_TOKEN_KEY = "collect.devToken"
+const TOKEN_KEY = "collect.token"
 
-export const authMode: "supabase" | "dev" = SUPABASE_URL && SUPABASE_ANON_KEY ? "supabase" : "dev"
+export const authMode: "supabase" | "password" | "dev" =
+  SUPABASE_URL && SUPABASE_ANON_KEY ? "supabase" : process.env.NEXT_PUBLIC_AUTH_MODE === "dev" ? "dev" : "password"
+
+async function tokenFrom(path: string, body: object): Promise<void> {
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new Error("Can't reach the server. Check your connection and try again.")
+  }
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`
+    try {
+      const j = await res.json()
+      if (typeof j.detail === "string") msg = j.detail
+      else if (Array.isArray(j.detail) && j.detail[0]?.msg) msg = String(j.detail[0].msg)
+    } catch {}
+    throw new Error(msg)
+  }
+  const { access_token } = await res.json()
+  window.localStorage.setItem(TOKEN_KEY, access_token)
+}
 
 let _sb: SupabaseClient | null = null
 function sb(): SupabaseClient {
@@ -26,7 +53,7 @@ export async function getAccessToken(): Promise<string | null> {
     const { data } = await sb().auth.getSession()
     return data.session?.access_token ?? null
   }
-  return window.localStorage.getItem(DEV_TOKEN_KEY)
+  return window.localStorage.getItem(TOKEN_KEY)
 }
 
 export async function signIn(email: string, password?: string): Promise<void> {
@@ -35,18 +62,20 @@ export async function signIn(email: string, password?: string): Promise<void> {
     if (error) throw new Error(error.message)
     return
   }
-  const res = await fetch(`${API_URL}/auth/dev-token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  })
-  if (!res.ok) throw new Error("Dev login failed. Is the API running with AUTH_DEV_MODE=true?")
-  const { access_token } = await res.json()
-  window.localStorage.setItem(DEV_TOKEN_KEY, access_token)
+  if (authMode === "password") return tokenFrom("/auth/login", { email, password: password ?? "" })
+  try {
+    await tokenFrom("/auth/dev-token", { email })
+  } catch {
+    throw new Error("Dev login failed. Is the API running with AUTH_DEV_MODE=true?")
+  }
 }
 
 export async function signUp(email: string, password: string): Promise<{ needsConfirm: boolean }> {
-  if (authMode !== "supabase") {
+  if (authMode === "password") {
+    await tokenFrom("/auth/signup", { email, password })
+    return { needsConfirm: false }
+  }
+  if (authMode === "dev") {
     await signIn(email)
     return { needsConfirm: false }
   }
@@ -57,7 +86,7 @@ export async function signUp(email: string, password: string): Promise<{ needsCo
 
 export async function signOut(): Promise<void> {
   if (authMode === "supabase") await sb().auth.signOut()
-  window.localStorage.removeItem(DEV_TOKEN_KEY)
+  window.localStorage.removeItem(TOKEN_KEY)
   window.localStorage.removeItem(ORG_KEY)
 }
 

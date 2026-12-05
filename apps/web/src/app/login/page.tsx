@@ -17,7 +17,7 @@ import { authMode, signIn, signUp } from "@/lib/auth"
 
 const schema = z.object({
   email: z.email("Enter a valid email"),
-  password: authMode === "supabase" ? z.string().min(8, "At least 8 characters") : z.string().optional(),
+  password: authMode !== "dev" ? z.string().min(8, "At least 8 characters") : z.string().optional(),
 })
 
 export default function LoginPage() {
@@ -68,7 +68,7 @@ export default function LoginPage() {
                   <FormMessage />
                 </FormItem>
               )} />
-              {authMode === "supabase" && (
+              {authMode !== "dev" && (
                 <FormField control={form.control} name="password" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Password</FormLabel>
@@ -82,7 +82,7 @@ export default function LoginPage() {
               </Button>
             </form>
           </Form>
-          {authMode === "supabase" && (
+          {authMode !== "dev" && (
             <p className="mt-4 text-center text-sm text-muted-foreground">
               {mode === "signin" ? "New here? " : "Have an account? "}
               <button className="underline" onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>

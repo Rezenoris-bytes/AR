@@ -14,7 +14,7 @@ AI agent that **collects** B2B receivables for Indian SMEs (distributors, wholes
 Not in MVP (design for it): voice (Pipecat), bank reconciliation, Tally two-way sync, payment prediction.
 
 ## Stack (do not change without asking)
-Monorepo: `apps/web` Next.js App Router + TS + Tailwind + shadcn/ui (TanStack Query/Table, types from FastAPI OpenAPI via `openapi-typescript`) · `apps/api` Python 3.12 FastAPI + Pydantic v2 + SQLAlchemy 2 + Alembic · Postgres (Supabase Mumbai in prod) · Supabase Auth (Next.js logs in, FastAPI verifies JWT) · Celery + Beat + Redis · Meta WhatsApp Cloud API · Gemini Flash or Claude Haiku (structured output) · Razorpay Payment Links · pandas + openpyxl · SQLAdmin · Sentry.
+Monorepo: `apps/web` Next.js App Router + TS + Tailwind + shadcn/ui (TanStack Query/Table, types from FastAPI OpenAPI via `openapi-typescript`) · `apps/api` Python 3.12 FastAPI + Pydantic v2 + SQLAlchemy 2 + Alembic · Postgres (Supabase Mumbai in prod) · Built-in email + password auth (FastAPI issues + verifies HS256 JWT; owner chose no Supabase, Dec 2026) · Celery + Beat + Redis · Meta WhatsApp Cloud API · Gemini Flash or Claude Haiku (structured output) · Razorpay Payment Links · pandas + openpyxl · SQLAdmin · Sentry.
 
 ## Non-negotiables
 **Money:** integer paise (BIGINT), never floats. Import totals exactly as the source shows (keep round-off, don't recompute GST). Format only at display (`en-IN`, INR). Tests: partial, overpayment, display rounding, aging buckets sum = outstanding.

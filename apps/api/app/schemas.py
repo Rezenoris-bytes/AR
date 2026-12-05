@@ -36,6 +36,16 @@ class DevTokenIn(BaseModel):
     email: EmailStr
 
 
+class PasswordLoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class SignupIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=200)
+
+
 class TokenOut(BaseModel):
     access_token: str
 

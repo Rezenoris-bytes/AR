@@ -1,13 +1,108 @@
-from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+import hashlib
+import logging
+import uuid
 
-from app.auth import mint_dev_token
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+
+from app import logs
+from app.auth import DUMMY_HASH, check_password, hash_password, mint_dev_token, mint_token
 from app.config import get_settings
-from app.deps import CurrentUser
-from app.models import Membership, Organization
-from app.schemas import DevTokenIn, MembershipOut, MeOut, OrgOut, TokenOut
+from app.db import set_tenant_context
+from app.deps import DB, CurrentUser
+from app.models import Membership, Organization, User
+from app.schemas import DevTokenIn, MembershipOut, MeOut, OrgOut, PasswordLoginIn, SignupIn, TokenOut
 
 router = APIRouter(tags=["auth"])
+log = logging.getLogger(__name__)
+
+MAX_FAILED_LOGINS = 10  # per email, per window
+FAILED_LOGIN_WINDOW_S = 15 * 60
+
+
+def _redis():
+    import redis
+
+    return redis.Redis.from_url(get_settings().redis_url, socket_timeout=2)
+
+
+def _fail_key(email: str) -> str:
+    return "login-fail:" + hashlib.sha256(email.encode()).hexdigest()[:32]
+
+
+def _too_many_failures(email: str) -> bool:
+    try:
+        r = _redis()
+        try:
+            return int(r.get(_fail_key(email)) or 0) >= MAX_FAILED_LOGINS
+        finally:
+            r.close()
+    except Exception as e:  # Redis down: don't lock everyone out
+        logs.log(log, logging.WARNING, "login rate limit unavailable", error=type(e).__name__)
+        return False
+
+
+def _record_failure(email: str, *, reset: bool = False) -> None:
+    try:
+        r = _redis()
+        try:
+            if reset:
+                r.delete(_fail_key(email))
+            else:
+                pipe = r.pipeline()
+                pipe.incr(_fail_key(email))
+                pipe.expire(_fail_key(email), FAILED_LOGIN_WINDOW_S)
+                pipe.execute()
+        finally:
+            r.close()
+    except Exception:  # noqa: S110 - best effort
+        pass
+
+
+def _token(user_id: uuid.UUID, email: str) -> TokenOut:
+    return TokenOut(access_token=mint_token(user_id, email, get_settings().auth_token_hours))
+
+
+@router.post("/auth/signup", response_model=TokenOut, status_code=201)
+def signup(body: SignupIn, db: DB) -> TokenOut:
+    """Create an account with email + password. Turn off with ALLOW_SIGNUP=false."""
+    if not get_settings().allow_signup:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-ups are closed. Ask your administrator for access.")
+    email = str(body.email).lower()
+    uid = uuid.uuid4()
+    set_tenant_context(db, user_id=uid)
+    try:
+        with db.begin_nested():
+            db.add(User(id=uid, email=email))
+            db.flush()
+            db.execute(
+                text("INSERT INTO user_credentials (user_id, email_lower, password_hash) VALUES (:u, :e, :h)"),
+                {"u": uid, "e": email, "h": hash_password(body.password)},
+            )
+    except IntegrityError as e:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "An account with this email already exists. Sign in instead."
+        ) from e
+    return _token(uid, email)
+
+
+@router.post("/auth/login", response_model=TokenOut)
+def login(body: PasswordLoginIn, db: DB) -> TokenOut:
+    email = str(body.email).lower()
+    if _too_many_failures(email):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again in 15 minutes.")
+    row = db.execute(text("SELECT user_id, password_hash FROM auth_lookup(:e)"), {"e": email}).first()
+    if row is None:
+        check_password(body.password, DUMMY_HASH)  # same work either way
+        ok = False
+    else:
+        ok = check_password(body.password, row.password_hash)
+    if not ok:
+        _record_failure(email)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password")
+    _record_failure(email, reset=True)
+    return _token(row.user_id, email)
 
 
 @router.post("/auth/dev-token", response_model=TokenOut)

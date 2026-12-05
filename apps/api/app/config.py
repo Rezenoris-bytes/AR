@@ -13,11 +13,16 @@ class Settings(BaseSettings):
     migration_database_url: str = "postgresql+psycopg://app_owner:app_owner@localhost:5432/collect"
     redis_url: str = "redis://localhost:6379/0"
 
-    # Auth: Supabase. HS256 secret (legacy/dev) or JWKS from the project URL.
+    # Auth: built-in email + password. Tokens are HS256 JWTs signed with this secret (32+ chars).
+    auth_jwt_secret: str | None = None
+    auth_token_hours: int = 24 * 7
+    # Anyone can create an account while true. Set false once your team has signed up.
+    allow_signup: bool = True
+    # Optional, legacy: accept Supabase tokens instead (JWKS from the URL, or its HS256 secret).
     supabase_url: str | None = None
     supabase_jwt_secret: str | None = None
     jwt_audience: str = "authenticated"
-    # Dev only: /auth/dev-token mints HS256 tokens signed with supabase_jwt_secret.
+    # Dev only: /auth/dev-token mints tokens for any email without a password.
     auth_dev_mode: bool = False
 
     # Fernet key for per-tenant secrets (Zoho/WhatsApp/Razorpay tokens).
@@ -60,8 +65,10 @@ class Settings(BaseSettings):
         p = []
         if self.auth_dev_mode:
             p.append("AUTH_DEV_MODE must be false")
-        if not (self.supabase_url or self.supabase_jwt_secret):
-            p.append("SUPABASE_URL or SUPABASE_JWT_SECRET is required")
+        if self.auth_jwt_secret is not None and len(self.auth_jwt_secret) < 32:
+            p.append("AUTH_JWT_SECRET must be at least 32 characters")
+        elif not (self.auth_jwt_secret or self.supabase_url or self.supabase_jwt_secret):
+            p.append("AUTH_JWT_SECRET is required")
         if not self.secrets_encryption_key:
             p.append("SECRETS_ENCRYPTION_KEY is required")
         elif self.secrets_encryption_key == DEV_FERNET_KEY:

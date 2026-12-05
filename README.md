@@ -39,7 +39,7 @@ cd apps/api && uv run pytest
 ## Environment variables
 See `apps/api/.env.example` and `apps/web/.env.example`. Key ones:
 - `DATABASE_URL`: **app_user** (RLS enforced). `MIGRATION_DATABASE_URL`: **app_owner**.
-- `SUPABASE_URL` / `SUPABASE_JWT_SECRET`: JWT verification. `AUTH_DEV_MODE=true` enables local login (never in production).
+- `AUTH_JWT_SECRET`: signs login tokens for the built-in email + password login (32+ chars). `ALLOW_SIGNUP=false` closes sign-ups. `AUTH_DEV_MODE=true` enables password-less local login (never in production). Supabase (`SUPABASE_URL`) is optional/legacy.
 - `SECRETS_ENCRYPTION_KEY`: Fernet key for per-tenant credentials.
 - `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`: webhook signature + Meta verification.
 - `ANTHROPIC_API_KEY`: AI reply classification (optional; without it replies go to the inbox).
