@@ -19,3 +19,8 @@ def test_json_log_line_carries_org_and_request():
 def test_request_id_header_is_echoed(client):
     r = client.get("/health", headers={"X-Request-Id": "abc123"})
     assert r.headers["X-Request-Id"] == "abc123"
+
+
+def test_untrusted_request_id_is_replaced(client):
+    r = client.get("/health", headers={"X-Request-Id": "x" * 500})
+    assert len(r.headers["X-Request-Id"]) == 16

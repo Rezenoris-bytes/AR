@@ -31,13 +31,33 @@ PREVIEW_ROWS = 5
 BATCH = 500
 
 
+MAX_UNZIPPED_BYTES = 250 * 1024 * 1024  # an honest 20 MB .xlsx unzips to well under this
+MAX_ROWS = 50_000
+
+
 def is_excel(filename: str) -> bool:
     return filename.lower().endswith((".xlsx", ".xlsm", ".xls"))
+
+
+def check_workbook(data: bytes, filename: str) -> None:
+    """Refuse files that would blow up memory when opened (zip bombs) before pandas/openpyxl touch them."""
+    if filename.lower().endswith(".xls"):
+        raise ValueError("Old .xls files are not supported. Open it in Excel and Save As .xlsx")
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            infos = z.infolist()
+    except zipfile.BadZipFile as e:
+        raise ValueError("This is not a valid .xlsx file") from e
+    if len(infos) > 10_000 or sum(i.file_size for i in infos) > MAX_UNZIPPED_BYTES:
+        raise ValueError("This workbook is too large to import. Split it or export only the needed sheet")
 
 
 def list_sheets(data: bytes, filename: str) -> list[str]:
     if not is_excel(filename):
         return []
+    check_workbook(data, filename)
     import openpyxl
 
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True)
@@ -63,6 +83,7 @@ def read_table(data: bytes, filename: str, kind: str, sheet: str | None = None) 
     """Return (columns, rows). Finds the header row in the first 15 rows (Tally exports have titles above)."""
     name = filename.lower()
     if is_excel(name):
+        check_workbook(data, name)
         df = pd.read_excel(io.BytesIO(data), sheet_name=sheet or 0, header=None, dtype=object, engine="openpyxl")
     elif name.endswith((".csv", ".txt")):
         text = data.decode("utf-8-sig", errors="replace")
@@ -70,6 +91,8 @@ def read_table(data: bytes, filename: str, kind: str, sheet: str | None = None) 
                          skip_blank_lines=False)
     else:
         raise ValueError("Upload an .xlsx or .csv file")
+    if len(df) > MAX_ROWS + 15:
+        raise ValueError(f"More than {MAX_ROWS:,} rows. Split the file and import it in parts")
     raw = df.astype(object).where(pd.notna(df), None).values.tolist()
     if not raw:
         raise ValueError("The file is empty")
@@ -328,12 +351,19 @@ def _process_invoices(db, imp, idx, rows, progress) -> Result:
     return res
 
 
+def _csv_safe(v):
+    """Excel runs cells starting with = + - @ as formulas; a tab/CR start can smuggle one too."""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
 def error_report_csv(columns: list[str], errors: list[tuple[int, list, str]]) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["row", "error", *columns])
+    w.writerow(["row", "error", *[_csv_safe(c) for c in columns]])
     for n, raw, msg in errors:
-        w.writerow([n, msg, *[display(c) for c in raw]])
+        w.writerow([n, _csv_safe(msg), *[_csv_safe(display(c)) for c in raw]])
     return ("﻿" + buf.getvalue()).encode("utf-8")  # BOM so Excel opens UTF-8 correctly
 
 

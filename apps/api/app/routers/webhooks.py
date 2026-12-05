@@ -1,4 +1,6 @@
 """Inbound webhooks. No bearer token: authenticity comes from signatures, the org from trusted mappings."""
+import hmac
+
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 
@@ -13,7 +15,7 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 def whatsapp_verify(mode: str = Query(alias="hub.mode"), token: str = Query(alias="hub.verify_token"),
                     challenge: str = Query(alias="hub.challenge")) -> str:
     expected = get_settings().whatsapp_verify_token
-    if mode != "subscribe" or not expected or token != expected:
+    if mode != "subscribe" or not expected or not hmac.compare_digest(token.encode(), expected.encode()):
         raise HTTPException(403, "verification failed")
     return challenge
 

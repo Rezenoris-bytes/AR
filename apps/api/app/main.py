@@ -62,7 +62,9 @@ for r in (
 
 @app.middleware("http")
 async def request_log(request: Request, call_next):
-    rid = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:16]
+    rid = request.headers.get("X-Request-Id", "")
+    if not (0 < len(rid) <= 64 and rid.replace("-", "").replace("_", "").isalnum()):
+        rid = uuid.uuid4().hex[:16]
     logs.new_context(request_id=rid)
     t0 = time.perf_counter()
     try:
@@ -97,7 +99,11 @@ def health() -> JSONResponse:
     try:
         import redis
 
-        redis.Redis.from_url(settings.redis_url, socket_timeout=2).ping()
+        r = redis.Redis.from_url(settings.redis_url, socket_timeout=2)
+        try:
+            r.ping()
+        finally:
+            r.close()
         checks["redis"] = "ok"
     except Exception as e:  # noqa: BLE001
         checks["redis"] = f"error: {type(e).__name__}"
