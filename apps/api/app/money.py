@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-AGING_BUCKETS = ("current", "0_30", "31_60", "61_90", "90_plus")
+AGING_BUCKETS = ("current", "0_30", "31_60", "61_90", "90_plus")  # default bounds
 
 
 def to_paise(value: str | int) -> int:
@@ -81,22 +81,30 @@ def outstanding(amount_paise: int, paid_paise: int) -> int:
     return max(amount_paise - paid_paise, 0)
 
 
-def aging_bucket(due: date, today: date) -> str:
+DEFAULT_BOUNDS = (30, 60, 90)
+
+
+def bucket_labels(bounds=DEFAULT_BOUNDS) -> tuple[str, ...]:
+    """[30, 60, 90] -> current, 0_30, 31_60, 61_90, 90_plus (configurable per org)."""
+    b = list(bounds)
+    mids = [f"{(b[i - 1] + 1) if i else 0}_{b[i]}" for i in range(len(b))]
+    return ("current", *mids, f"{b[-1]}_plus")
+
+
+def aging_bucket(due: date, today: date, bounds=DEFAULT_BOUNDS) -> str:
     days = (today - due).days
+    labels = bucket_labels(bounds)
     if days <= 0:
-        return "current"
-    if days <= 30:
-        return "0_30"
-    if days <= 60:
-        return "31_60"
-    if days <= 90:
-        return "61_90"
-    return "90_plus"
+        return labels[0]
+    for i, b in enumerate(bounds):
+        if days <= b:
+            return labels[i + 1]
+    return labels[-1]
 
 
-def aging(invoices: list[tuple[date, int, int]], today: date) -> dict[str, int]:
+def aging(invoices: list[tuple[date, int, int]], today: date, bounds=DEFAULT_BOUNDS) -> dict[str, int]:
     """invoices: (due_date, amount_paise, paid_paise). Buckets sum to total outstanding."""
-    out = dict.fromkeys(AGING_BUCKETS, 0)
+    out = dict.fromkeys(bucket_labels(bounds), 0)
     for due, amt, paid in invoices:
-        out[aging_bucket(due, today)] += outstanding(amt, paid)
+        out[aging_bucket(due, today, bounds)] += outstanding(amt, paid)
     return out

@@ -89,3 +89,16 @@ def test_aging_sums_to_total_outstanding():
     buckets = aging(invs, t)
     assert sum(buckets.values()) == sum(outstanding(a, p) for _, a, p in invs)
     assert buckets["31_60"] == 0
+
+
+def test_custom_aging_buckets_sum_to_outstanding():
+    from app.money import bucket_labels
+
+    t = date(2026, 12, 5)
+    bounds = [15, 45, 90, 180]
+    assert bucket_labels(bounds) == ("current", "0_15", "16_45", "46_90", "91_180", "180_plus")
+    assert aging_bucket(t - timedelta(16), t, bounds) == "16_45"
+    assert aging_bucket(t - timedelta(181), t, bounds) == "180_plus"
+    invs = [(t - timedelta(d), 100_00 * d + 7, 3 if d % 2 else 0) for d in range(-10, 400, 7)]
+    out = aging(invs, t, bounds)
+    assert sum(out.values()) == sum(max(a - p, 0) for _, a, p in invs)

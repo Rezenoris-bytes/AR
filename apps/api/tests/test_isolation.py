@@ -18,6 +18,7 @@ from tests.conftest import auth, make_org
 ALL_TENANT_TABLES = (
     "organizations", "memberships", "org_settings", "org_integrations", "customers", "invoices",
     "payments", "reminder_rules", "interactions", "promises", "disputes", "imports", "audit_logs",
+    "custom_fields", "saved_views", "notes", "message_templates",
 )
 
 
@@ -28,6 +29,10 @@ def _seed_org(client, email, name):
     inv = client.post("/invoices", json={"customer_id": c["id"], "number": "INV-001",
                                          "issue_date": "2026-11-01", "due_date": "2026-11-30",
                                          "amount_paise": 118000}, headers=h).json()
+    assert client.post("/custom-fields", json={"entity": "invoice", "label": "Branch"}, headers=h).status_code == 201
+    assert client.post("/saved-views", json={"name": "Chennai", "filters": {"custom": {"branch": "Chennai"}}},
+                       headers=h).status_code == 201
+    assert client.post("/notes", json={"invoice_id": inv["id"], "body": "Call Monday"}, headers=h).status_code == 201
     with tenant_session(uuid.UUID(org_id)) as db:
         it = Interaction(org_id=uuid.UUID(org_id), customer_id=uuid.UUID(c["id"]),
                          invoice_id=uuid.UUID(inv["id"]), channel="whatsapp", direction="out",

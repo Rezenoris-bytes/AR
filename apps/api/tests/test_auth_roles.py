@@ -45,6 +45,7 @@ def _add_member(client, org_id, email, role):
     uid = verify_token(mint_dev_token(email)).user_id
     with tenant_session(uuid.UUID(org_id)) as db:
         db.add(Membership(org_id=uuid.UUID(org_id), user_id=uid, role=role))
+    return uid
 
 
 def test_roles_enforced(client):

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.audit import audit
 from app.config import get_settings
 from app.crypto import decrypt_json, encrypt_json
-from app.models import Customer, Import, Invoice, OrgIntegration
+from app.models import Customer, Import, Invoice, OrgIntegration, Payment
 from app.money import status_for
 from app.services.parsing import parse_amount
 from app.validation import normalize_phone_in
@@ -221,6 +221,11 @@ def _phone(c: dict) -> str | None:
     return None
 
 
+def _link(zi: dict) -> str | None:
+    url = zi.get("invoice_url")
+    return url if isinstance(url, str) and url.startswith("https://") else None
+
+
 def run_sync(db: Session, org_id: uuid.UUID, import_id: uuid.UUID) -> None:
     imp = db.get(Import, import_id)
     integ = db.scalar(select(OrgIntegration).where(OrgIntegration.org_id == org_id,
@@ -231,7 +236,7 @@ def run_sync(db: Session, org_id: uuid.UUID, import_id: uuid.UUID) -> None:
     db.commit()
     client = ZohoClient(org_id, integ)
     stats = {"customers_created": 0, "customers_updated": 0, "invoices_created": 0,
-             "invoices_updated": 0, "skipped": 0}
+             "invoices_updated": 0, "skipped": 0, "payments": 0}
     errors: list[dict] = []
     try:
         by_ext = {c.external_id: c for c in db.scalars(
@@ -289,7 +294,8 @@ def run_sync(db: Session, org_id: uuid.UUID, import_id: uuid.UUID) -> None:
                         continue
                     inv = Invoice(org_id=org_id, number=num[:100], customer_id=cust.id, issue_date=issue,
                                   due_date=due, amount_paise=total, amount_paid_paise=paid, source="zoho",
-                                  external_id=str(zi["invoice_id"]), status=status_for(total, paid))
+                                  external_id=str(zi["invoice_id"]), status=status_for(total, paid),
+                                  payment_link_url=_link(zi))
                     db.add(inv)
                     stats["invoices_created"] += 1
                 else:
@@ -298,7 +304,14 @@ def run_sync(db: Session, org_id: uuid.UUID, import_id: uuid.UUID) -> None:
                     inv.source, inv.external_id = "zoho", str(zi["invoice_id"])
                     inv.customer_id, inv.issue_date, inv.due_date = cust.id, issue, due
                     inv.amount_paise = total
+                    old_paid = inv.amount_paid_paise
                     inv.amount_paid_paise = min(max(inv.amount_paid_paise, paid), total)
+                    inv.payment_link_url = _link(zi) or inv.payment_link_url
+                    if inv.amount_paid_paise > old_paid:  # balance went down in Zoho since the last sync
+                        db.add(Payment(org_id=org_id, invoice_id=inv.id, customer_id=cust.id,
+                                       amount_paise=inv.amount_paid_paise - old_paid, paid_at=datetime.now(UTC),
+                                       source="zoho", external_ref=f"sync:{imp.id}:{zi['invoice_id']}"[:100]))
+                        stats["payments"] += 1
                     inv.status = "written_off" if status == "void" else status_for(
                         total, inv.amount_paid_paise, inv.status)
                     after = {"amount_paise": inv.amount_paise, "amount_paid_paise": inv.amount_paid_paise,

@@ -20,7 +20,17 @@ def audit(
 def _jsonable(d: dict | None) -> dict | None:
     if d is None:
         return None
-    return {k: (v if isinstance(v, (int, float, str, bool, type(None))) else str(v)) for k, v in d.items()}
+    return {k: _val(v) for k, v in d.items()}
+
+
+def _val(v):
+    if isinstance(v, (int, float, str, bool, type(None))):
+        return v
+    if isinstance(v, (list, tuple)):
+        return [_val(x) for x in v]
+    if isinstance(v, dict):
+        return {str(k): _val(x) for k, x in v.items()}
+    return str(v)
 
 
 def snapshot(obj, fields: tuple[str, ...]) -> dict:

@@ -118,8 +118,19 @@ FIELDS = {
         "outstanding": ("pending", "pending amount", "balance", "balance due", "outstanding",
                         "outstanding amount", "due amount", "amount due"),
         "whatsapp_opt_in": ("whatsapp opt in", "opt in", "whatsapp consent", "consent"),
+        "status": ("invoice status", "inv status", "status"),
+        "payment_link": ("payment link", "invoice url", "pay link", "payment url", "link"),
     },
 }
+LABELS = {
+    "name": "Customer name", "customer_name": "Customer name", "phone": "Phone / WhatsApp", "email": "Email",
+    "gstin": "GSTIN", "language": "Language", "whatsapp_opt_in": "WhatsApp opt-in",
+    "invoice_number": "Invoice number", "issue_date": "Invoice date", "due_date": "Due date",
+    "credit_days": "Credit days", "amount": "Invoice amount", "amount_paid": "Amount paid",
+    "outstanding": "Outstanding / balance", "status": "Invoice status (Zoho: Draft/Void skipped)",
+    "payment_link": "Payment link",
+}
+CUSTOM_PREFIX = "custom:"
 REQUIRED = {"customers": ("name",), "invoices": ("customer_name", "invoice_number", "issue_date")}
 
 
@@ -127,11 +138,20 @@ def _norm(h: str) -> str:
     return re.sub(r"[^a-z0-9#' ]+", " ", str(h).lower()).strip()
 
 
-def suggest_mapping(kind: str, columns: list[str]) -> dict[str, str | None]:
-    """Best guess: exact synonym match first, then 'contains'. Each column used at most once."""
+def suggest_mapping(kind: str, columns: list[str], custom: dict[str, str] | None = None) -> dict[str, str | None]:
+    """Best guess: exact synonym match first, then 'contains'. Each column used at most once.
+
+    ``custom`` maps custom-field keys to labels; a column whose header equals the label is suggested.
+    """
     used: set[str] = set()
     out: dict[str, str | None] = {}
     normed = {c: re.sub(r"\s+", " ", _norm(c)) for c in columns}
+    for key, label in (custom or {}).items():
+        want = re.sub(r"\s+", " ", _norm(label))
+        pick = next((c for c in columns if c not in used and normed[c] in (want, key.replace("_", " "))), None)
+        if pick:
+            out[CUSTOM_PREFIX + key] = pick
+            used.add(pick)
     for field, syns in FIELDS[kind].items():
         pick = next((c for c in columns if c not in used and normed[c] in syns), None)
         if pick is None and field not in ("amount", "name", "customer_name"):
@@ -146,3 +166,15 @@ def suggest_mapping(kind: str, columns: list[str]) -> dict[str, str | None]:
 def header_score(kind: str, row: list) -> int:
     syns = {s for v in FIELDS[kind].values() for s in v}
     return sum(1 for c in row if not is_blank(c) and re.sub(r"\s+", " ", _norm(c)) in syns)
+
+
+def parse_status(v) -> str | None:
+    """Accounting-system invoice status -> 'skip' | 'written_off' | 'paid' | None (derive from amounts)."""
+    s = (cell_str(v) or "").strip().lower()
+    if s in ("draft", "pending approval", "approved", "cancelled", "canceled"):
+        return "skip"
+    if s in ("void", "voided", "written off", "write off", "bad debt"):
+        return "written_off"
+    if s in ("paid", "closed", "settled"):
+        return "paid"
+    return None

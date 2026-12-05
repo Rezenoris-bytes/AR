@@ -6,14 +6,11 @@ from sqlalchemy import select
 from app.audit import audit
 from app.db import set_tenant_context
 from app.deps import CurrentUser, Viewer
-from app.models import Membership, Organization, OrgSettings, ReminderRule, User
+from app.models import Membership, Organization, User
 from app.schemas import MemberOut, OrgCreate, OrgOut
+from app.services.defaults import seed_org
 
 router = APIRouter(tags=["organisations"])
-
-DEFAULT_RULES = [(-3, "payment_reminder_upcoming"), (0, "payment_reminder_due"),
-                 (3, "payment_reminder_overdue"), (7, "payment_reminder_overdue"),
-                 (15, "payment_reminder_overdue_firm"), (30, "payment_reminder_overdue_final")]
 
 
 @router.post("/orgs", response_model=OrgOut, status_code=201)
@@ -25,10 +22,7 @@ def create_org(body: OrgCreate, user: CurrentUser) -> Organization:
     db.add(org)
     db.flush()
     db.add(Membership(org_id=org_id, user_id=user.user_id, role="owner"))
-    db.add(OrgSettings(org_id=org_id))
-    for offset, tpl in DEFAULT_RULES:
-        for lang in ("en", "hi"):
-            db.add(ReminderRule(org_id=org_id, offset_days=offset, template_name=tpl, language=lang))
+    seed_org(db, org_id)
     audit(db, org_id=org_id, user_id=user.user_id, action="create", entity="organization",
           entity_id=org_id, after={"name": org.name})
     db.flush()

@@ -1,5 +1,6 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -55,6 +56,7 @@ class CustomerBase(BaseModel):
     whatsapp_opt_in: bool = False
     opt_in_source: str | None = None
     call_opt_in: bool = False
+    custom: dict[str, str | int | float | None] = Field(default_factory=dict)
 
     @field_validator("phone_e164")
     @classmethod
@@ -75,6 +77,7 @@ class CustomerUpdate(BaseModel):
     whatsapp_opt_in: bool | None = None
     opt_in_source: str | None = None
     call_opt_in: bool | None = None
+    custom: dict[str, str | int | float | None] | None = None
 
     @field_validator("phone_e164")
     @classmethod
@@ -93,6 +96,7 @@ class CustomerOut(ORM):
     opt_in_at: datetime | None
     opt_in_source: str | None
     call_opt_in: bool
+    custom: dict = {}
     source: str
     created_at: datetime
 
@@ -104,6 +108,9 @@ class InvoiceCreate(BaseModel):
     issue_date: date
     due_date: date
     amount_paise: int = Field(ge=0)
+    payment_link_url: str | None = Field(default=None, max_length=1000)
+    assigned_to: uuid.UUID | None = None
+    custom: dict[str, str | int | float | None] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _dates(self):
@@ -116,6 +123,9 @@ class InvoiceUpdate(BaseModel):
     due_date: date | None = None
     paused_until: date | None = None
     status: str | None = Field(default=None, pattern=r"^(disputed|written_off|pending)$")
+    payment_link_url: str | None = Field(default=None, max_length=1000)
+    assigned_to: uuid.UUID | None = None
+    custom: dict[str, str | int | float | None] | None = None
 
 
 class InvoiceOut(ORM):
@@ -131,6 +141,9 @@ class InvoiceOut(ORM):
     status: str
     payment_link_url: str | None
     paused_until: date | None
+    assigned_to: uuid.UUID | None = None
+    custom: dict = {}
+    days_overdue: int = 0
     source: str
     created_at: datetime
 
@@ -166,6 +179,9 @@ class Page[T](BaseModel):
     total: int
 
 
+PUBLIC_META = ("first_errors", "zoho", "skipped", "payments")
+
+
 class ImportOut(ORM):
     id: uuid.UUID
     kind: str
@@ -189,5 +205,196 @@ class ImportOut(ORM):
         if hasattr(v, "error_report_path"):
             return {**{k: getattr(v, k) for k in cls.model_fields if hasattr(v, k)},
                     "has_error_report": bool(v.error_report_path),
-                    "meta": {k: x for k, x in (v.meta or {}).items() if k in ("first_errors", "zoho")}}
+                    "meta": {k: x for k, x in (v.meta or {}).items() if k in PUBLIC_META}}
         return v
+
+
+# ---- settings & customisation
+class OrgSettingsOut(ORM):
+    timezone: str
+    send_window_start: time
+    send_window_end: time
+    skip_sundays: bool
+    default_language: str
+    business_display_name: str | None
+    reminders_mode: str
+    max_messages_per_minute: int
+    aging_buckets: list[int]
+    ai_enabled: bool
+    ai_confidence_threshold: float
+    auto_reply: bool
+
+
+class OrgSettingsUpdate(BaseModel):
+    timezone: str | None = None
+    send_window_start: time | None = None
+    send_window_end: time | None = None
+    skip_sundays: bool | None = None
+    default_language: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    business_display_name: str | None = Field(default=None, max_length=200)
+    reminders_mode: str | None = Field(default=None, pattern=r"^(off|dry_run|live)$")
+    max_messages_per_minute: int | None = Field(default=None, ge=1, le=1000)
+    aging_buckets: list[int] | None = Field(default=None, min_length=1, max_length=8)
+    ai_enabled: bool | None = None
+    ai_confidence_threshold: float | None = Field(default=None, ge=0, le=1)
+    auto_reply: bool | None = None
+
+    @field_validator("aging_buckets")
+    @classmethod
+    def _buckets(cls, v):
+        if v is not None and (any(b < 1 or b > 3650 for b in v) or v != sorted(set(v))):
+            raise ValueError("aging buckets must be increasing whole days, e.g. [30, 60, 90]")
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v):
+        if v is not None:
+            try:
+                ZoneInfo(v)
+            except Exception as e:
+                raise ValueError(f"unknown timezone {v!r}") from e
+        return v
+
+
+class ReminderRuleIn(BaseModel):
+    offset_days: int = Field(ge=-60, le=365)
+    template_name: str = Field(min_length=1, max_length=100)
+    channel: str = Field(default="whatsapp", pattern=r"^whatsapp$")
+    active: bool = True
+
+
+class ReminderRuleUpdate(BaseModel):
+    offset_days: int | None = Field(default=None, ge=-60, le=365)
+    template_name: str | None = Field(default=None, min_length=1, max_length=100)
+    active: bool | None = None
+
+
+class ReminderRuleOut(ORM):
+    id: uuid.UUID
+    offset_days: int
+    channel: str
+    template_name: str
+    active: bool
+
+
+class MessageTemplateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9_]+$")
+    language: str = Field(pattern=r"^[a-z]{2}$")
+    body: str = Field(min_length=1, max_length=1024)
+    wa_template_name: str | None = Field(default=None, max_length=100)
+    wa_language_code: str | None = Field(default=None, max_length=10)
+    param_order: list[str] | None = None
+
+
+class MessageTemplateUpdate(BaseModel):
+    body: str | None = Field(default=None, min_length=1, max_length=1024)
+    wa_template_name: str | None = Field(default=None, max_length=100)
+    wa_language_code: str | None = Field(default=None, max_length=10)
+    param_order: list[str] | None = None
+
+
+class MessageTemplateOut(ORM):
+    id: uuid.UUID
+    name: str
+    language: str
+    body: str
+    wa_template_name: str | None
+    wa_language_code: str | None
+    param_order: list[str]
+    updated_at: datetime
+
+
+class TemplatePreviewIn(BaseModel):
+    body: str = Field(max_length=1024)
+
+
+class TemplatePreviewOut(BaseModel):
+    text: str
+    unknown_variables: list[str]
+
+
+class TemplateVariable(BaseModel):
+    name: str
+    description: str
+
+
+class CustomFieldIn(BaseModel):
+    entity: str = Field(pattern=r"^(invoice|customer)$")
+    label: str = Field(min_length=1, max_length=100)
+    key: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,49}$")
+    type: str = Field(default="text", pattern=r"^(text|number|date|select)$")
+    options: list[str] = Field(default_factory=list, max_length=100)
+    show_in_list: bool = True
+    position: int = 0
+
+
+class CustomFieldUpdate(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=100)
+    options: list[str] | None = Field(default=None, max_length=100)
+    show_in_list: bool | None = None
+    position: int | None = None
+
+
+class CustomFieldOut(ORM):
+    id: uuid.UUID
+    entity: str
+    key: str
+    label: str
+    type: str
+    options: list[str]
+    show_in_list: bool
+    position: int
+
+
+class ViewFilters(BaseModel):
+    """Same filters as GET /invoices. Saved as JSON; the server applies them for ?view_id=."""
+    status: str | None = None
+    open_only: bool = False
+    overdue_only: bool = False
+    q: str | None = None
+    assigned_to: uuid.UUID | None = None
+    min_days_overdue: int | None = Field(default=None, ge=0)
+    max_days_overdue: int | None = Field(default=None, ge=0)
+    custom: dict[str, str] = Field(default_factory=dict)
+
+
+class SavedViewIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    filters: ViewFilters = Field(default_factory=ViewFilters)
+    position: int = 0
+
+
+class SavedViewUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    filters: ViewFilters | None = None
+    position: int | None = None
+
+
+class SavedViewOut(ORM):
+    id: uuid.UUID
+    name: str
+    filters: ViewFilters
+    position: int
+
+
+class NoteIn(BaseModel):
+    customer_id: uuid.UUID | None = None
+    invoice_id: uuid.UUID | None = None
+    body: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def _target(self):
+        if not (self.customer_id or self.invoice_id):
+            raise ValueError("customer_id or invoice_id is required")
+        return self
+
+
+class NoteOut(ORM):
+    id: uuid.UUID
+    customer_id: uuid.UUID
+    invoice_id: uuid.UUID | None
+    user_id: uuid.UUID | None
+    author_email: str | None = None
+    body: str
+    created_at: datetime

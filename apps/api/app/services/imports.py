@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 
 from app import storage
 from app.audit import audit
-from app.models import Customer, Import, Invoice
+from app.models import Customer, Import, Invoice, Payment
 from app.money import status_for
+from app.services.custom import clean_value, definitions
 from app.services.parsing import (
+    CUSTOM_PREFIX,
     REQUIRED,
     cell_str,
     header_score,
@@ -22,17 +24,46 @@ from app.services.parsing import (
     parse_bool,
     parse_date,
     parse_phone,
+    parse_status,
 )
 
 PREVIEW_ROWS = 5
 BATCH = 500
 
 
-def read_table(data: bytes, filename: str, kind: str) -> tuple[list[str], list[list]]:
+def is_excel(filename: str) -> bool:
+    return filename.lower().endswith((".xlsx", ".xlsm", ".xls"))
+
+
+def list_sheets(data: bytes, filename: str) -> list[str]:
+    if not is_excel(filename):
+        return []
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True)
+    try:
+        return [ws.title for ws in wb.worksheets if ws.sheet_state == "visible"]
+    finally:
+        wb.close()
+
+
+def best_sheet(data: bytes, filename: str, kind: str, sheets: list[str]) -> str | None:
+    """Pick the tab that looks most like the requested data (e.g. WHOLE over SUMMARY)."""
+    if len(sheets) <= 1:
+        return sheets[0] if sheets else None
+    frames = pd.read_excel(io.BytesIO(data), sheet_name=sheets, header=None, dtype=object, engine="openpyxl",
+                           nrows=15)
+    def score(name):
+        rows = frames[name].astype(object).where(pd.notna(frames[name]), None).values.tolist()
+        return max((header_score(kind, r) for r in rows), default=0)
+    return max(sheets, key=lambda n: (score(n), -sheets.index(n)))
+
+
+def read_table(data: bytes, filename: str, kind: str, sheet: str | None = None) -> tuple[list[str], list[list]]:
     """Return (columns, rows). Finds the header row in the first 15 rows (Tally exports have titles above)."""
     name = filename.lower()
-    if name.endswith((".xlsx", ".xlsm", ".xls")):
-        df = pd.read_excel(io.BytesIO(data), header=None, dtype=object, engine="openpyxl")
+    if is_excel(name):
+        df = pd.read_excel(io.BytesIO(data), sheet_name=sheet or 0, header=None, dtype=object, engine="openpyxl")
     elif name.endswith((".csv", ".txt")):
         text = data.decode("utf-8-sig", errors="replace")
         df = pd.read_csv(io.StringIO(text), header=None, dtype=str, keep_default_na=False,
@@ -78,6 +109,8 @@ def preview(rows: list[list]) -> list[list[str | None]]:
 class Result:
     created: int = 0
     updated: int = 0
+    skipped: int = 0
+    payments: int = 0
     errors: list[tuple[int, list, str]] = field(default_factory=list)  # (row_no, raw, message)
 
 
@@ -93,6 +126,12 @@ def _get(row: list, idx: dict[str, int], f: str):
 def process(db: Session, imp: Import, columns: list[str], rows: list[list], progress=None) -> Result:
     mapping = (imp.column_mapping or {})
     idx = {f: columns.index(c) for f, c in mapping.items() if c and c in columns}
+    entity = "customer" if imp.kind == "customers" else "invoice"
+    defs = definitions(db, imp.org_id, entity)
+    custom_idx = {k[len(CUSTOM_PREFIX):]: i for k, i in idx.items()
+                  if k.startswith(CUSTOM_PREFIX) and k[len(CUSTOM_PREFIX):] in defs}
+    idx = {k: i for k, i in idx.items() if not k.startswith(CUSTOM_PREFIX)}
+    idx["__custom__"] = {k: (i, defs[k]) for k, i in custom_idx.items()}
     missing = [f for f in REQUIRED[imp.kind] if f not in idx]
     if missing:
         raise ValueError(f"Map required columns: {', '.join(missing)}")
@@ -100,6 +139,18 @@ def process(db: Session, imp: Import, columns: list[str], rows: list[list], prog
         raise ValueError("Map an amount or outstanding column")
     fn = _process_customers if imp.kind == "customers" else _process_invoices
     return fn(db, imp, idx, rows, progress)
+
+
+def _custom_values(row: list, idx: dict) -> dict[str, str | None]:
+    """Custom-field cells of this row; blank cells are not returned (re-import never erases values)."""
+    out = {}
+    for key, (i, f) in idx.get("__custom__", {}).items():
+        if not is_blank(row[i]):
+            try:
+                out[key] = clean_value(f, row[i])
+            except ValueError as e:
+                raise RowError(str(e)) from e
+    return out
 
 
 def _customer_cache(db: Session, org_id: uuid.UUID) -> dict[str, Customer]:
@@ -140,6 +191,9 @@ def _process_customers(db, imp, idx, rows, progress) -> Result:
             if is_new:
                 c = Customer(org_id=imp.org_id, name=name[:300], source=imp.source)
             _apply_customer_fields(c, row, idx, imp.source, now)
+            cv = _custom_values(row, idx)
+            if cv:
+                c.custom = {**(c.custom or {}), **cv}
             if is_new:
                 db.add(c)
                 cache[name.lower()] = c
@@ -171,6 +225,11 @@ def _process_invoices(db, imp, idx, rows, progress) -> Result:
                 raise RowError("invoice number is empty")
             if number in seen_numbers:
                 raise RowError(f"invoice {number} appears twice in this file")
+            src_status = parse_status(_get(row, idx, "status")) if "status" in idx else None
+            if src_status == "skip":  # Zoho drafts / cancelled are not receivables
+                res.skipped += 1
+                seen_numbers.add(number)
+                continue
             issue = parse_date(_get(row, idx, "issue_date"))
             if "due_date" in idx and not is_blank(_get(row, idx, "due_date")):
                 due = parse_date(_get(row, idx, "due_date"))
@@ -200,8 +259,14 @@ def _process_invoices(db, imp, idx, rows, progress) -> Result:
                 paid = abs(parse_amount(_get(row, idx, "amount_paid")))
             else:
                 paid = 0
+            if src_status == "paid" and not has_out and "amount_paid" not in idx:
+                paid = amount
             if amount == 0:
                 raise RowError("amount is zero")
+            link = cell_str(_get(row, idx, "payment_link")) if "payment_link" in idx else None
+            if link and not link.startswith(("https://", "http://")):
+                raise RowError(f"payment link must start with https:// ({link[:40]!r})")
+            cv = _custom_values(row, idx)
             if "phone" in idx:
                 parse_phone(_get(row, idx, "phone"))  # validate on every row, not only for new customers
 
@@ -219,17 +284,33 @@ def _process_invoices(db, imp, idx, rows, progress) -> Result:
             if inv is None:
                 inv = Invoice(org_id=imp.org_id, customer_id=cust.id, number=number[:100], issue_date=issue,
                               due_date=due, amount_paise=amount, amount_paid_paise=min(paid, amount),
-                              status=status_for(amount, paid), source=imp.source)
+                              status=status_for(amount, paid), source=imp.source, custom=cv,
+                              payment_link_url=link)
+                if src_status == "written_off":
+                    inv.status = "written_off"
                 db.add(inv)
                 invoices[number] = inv
                 res.created += 1
             else:
                 before = {"amount_paise": inv.amount_paise, "amount_paid_paise": inv.amount_paid_paise,
                           "status": inv.status, "due_date": str(inv.due_date)}
+                old_paid = inv.amount_paid_paise
                 inv.customer_id, inv.issue_date, inv.due_date, inv.amount_paise = cust.id, issue, due, amount
-                # never lower a payment we already recorded (e.g. via Razorpay)
+                # never lower a payment we already recorded (e.g. entered manually)
                 inv.amount_paid_paise = min(max(inv.amount_paid_paise, paid), amount)
                 inv.status = status_for(amount, inv.amount_paid_paise, inv.status)
+                if src_status == "written_off":
+                    inv.status = "written_off"
+                if link:
+                    inv.payment_link_url = link
+                if cv:
+                    inv.custom = {**(inv.custom or {}), **cv}
+                if inv.amount_paid_paise > old_paid:
+                    # the tracker shows more paid than last time: record it so "collected" reports see it
+                    db.add(Payment(org_id=imp.org_id, invoice_id=inv.id, customer_id=cust.id,
+                                   amount_paise=inv.amount_paid_paise - old_paid, paid_at=now,
+                                   source=imp.source, external_ref=f"import:{imp.id}:{number}"[:100]))
+                    res.payments += 1
                 after = {"amount_paise": inv.amount_paise, "amount_paid_paise": inv.amount_paid_paise,
                          "status": inv.status, "due_date": str(inv.due_date)}
                 if before != after:
@@ -262,7 +343,8 @@ def run_import(db: Session, imp: Import) -> None:
     imp.status = "running"
     db.commit()
     try:
-        columns, rows = read_table(storage.read_bytes(imp.storage_path), imp.filename, imp.kind)
+        columns, rows = read_table(storage.read_bytes(imp.storage_path), imp.filename, imp.kind,
+                                   (imp.meta or {}).get("sheet"))
         imp.total_rows = len(rows)
 
         def progress(n, r):
@@ -278,9 +360,11 @@ def run_import(db: Session, imp: Import) -> None:
                 {"row": n, "error": m} for n, _, m in res.errors[:20]]}
         imp.processed_rows, imp.error_rows = len(rows), len(res.errors)
         imp.created_rows, imp.updated_rows = res.created, res.updated
+        imp.meta = {**(imp.meta or {}), "skipped": res.skipped, "payments": res.payments}
         imp.status, imp.finished_at = "done", datetime.now(UTC)
         audit(db, org_id=imp.org_id, user_id=imp.created_by, action="import", entity="import",
               entity_id=imp.id, after={"kind": imp.kind, "created": res.created, "updated": res.updated,
+                                       "skipped": res.skipped, "payments": res.payments,
                                        "errors": len(res.errors), "rows": len(rows)})
         db.commit()
     except Exception as e:

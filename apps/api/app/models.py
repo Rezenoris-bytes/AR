@@ -3,6 +3,7 @@
 Every tenant table has ``org_id`` + an index starting with ``org_id`` and is
 protected by Postgres RLS (see the initial migration).
 """
+
 import uuid
 from datetime import date, datetime, time
 
@@ -46,9 +47,7 @@ def pk() -> Mapped[uuid.UUID]:
 
 
 def org_fk() -> Mapped[uuid.UUID]:
-    return mapped_column(
-        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
-    )
+    return mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
 
 
 def created() -> Mapped[datetime]:
@@ -56,9 +55,7 @@ def created() -> Mapped[datetime]:
 
 
 def updated() -> Mapped[datetime]:
-    return mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
-    )
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
 # ---------------------------------------------------------------- identity
@@ -209,7 +206,9 @@ class Invoice(Base):
     payment_link_id: Mapped[str | None] = mapped_column(String(100))
     payment_link_url: Mapped[str | None] = mapped_column(Text)
     paused_until: Mapped[date | None] = mapped_column(Date)
-    assigned_to: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
     custom: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))  # org-defined fields
     source: Mapped[str] = mapped_column(String(20), server_default="manual")
     external_id: Mapped[str | None] = mapped_column(String(100))
@@ -431,7 +430,9 @@ class SavedView(Base):
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     filters: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
-    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = created()
 
 
@@ -443,8 +444,11 @@ class Note(Base):
     id: Mapped[uuid.UUID] = pk()
     org_id: Mapped[uuid.UUID] = org_fk()
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False)
-    invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="CASCADE"))
+        UUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False
+    )
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="CASCADE")
+    )
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     body: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = created()

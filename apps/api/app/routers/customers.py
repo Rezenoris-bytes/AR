@@ -9,9 +9,10 @@ from app.audit import audit, snapshot
 from app.deps import Admin, Member, Viewer
 from app.models import Customer
 from app.schemas import CustomerCreate, CustomerOut, CustomerUpdate, Page
+from app.services.custom import definitions, filter_clauses, merge_custom, parse_filters
 
 router = APIRouter(prefix="/customers", tags=["customers"])
-FIELDS = ("name", "phone_e164", "email", "whatsapp_opt_in", "opt_in_source", "call_opt_in")
+FIELDS = ("name", "phone_e164", "email", "whatsapp_opt_in", "opt_in_source", "call_opt_in", "custom")
 
 
 def _get(t, customer_id: uuid.UUID) -> Customer:
@@ -22,13 +23,23 @@ def _get(t, customer_id: uuid.UUID) -> Customer:
     return c
 
 
+def _custom(t, current: dict | None, changes: dict) -> dict:
+    try:
+        return merge_custom(definitions(t.db, t.org_id, "customer"), current, changes)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
 @router.get("", response_model=Page[CustomerOut])
 def list_customers(
-    t: Viewer, q: str | None = None, limit: int = Query(50, le=500), offset: int = 0
+    t: Viewer, q: str | None = None, cf: list[str] | None = Query(None), limit: int = Query(50, le=500),
+    offset: int = 0,
 ) -> Page[CustomerOut]:
     stmt = select(Customer).where(Customer.org_id == t.org_id)
     if q:
         stmt = stmt.where(Customer.name.ilike(f"%{q}%") | Customer.phone_e164.ilike(f"%{q}%"))
+    for c in filter_clauses(Customer.custom, parse_filters(cf)):
+        stmt = stmt.where(c)
     total = t.db.scalar(select(func.count()).select_from(stmt.subquery()))
     items = t.db.scalars(stmt.order_by(Customer.name).limit(limit).offset(offset)).all()
     return Page(items=items, total=total)
@@ -36,7 +47,9 @@ def list_customers(
 
 @router.post("", response_model=CustomerOut, status_code=201)
 def create_customer(body: CustomerCreate, t: Member) -> Customer:
-    c = Customer(org_id=t.org_id, source="manual", **body.model_dump())
+    data = body.model_dump()
+    data["custom"] = _custom(t, {}, data["custom"])
+    c = Customer(org_id=t.org_id, source="manual", **data)
     if c.whatsapp_opt_in:
         c.opt_in_at = datetime.now(UTC)
         c.opt_in_source = c.opt_in_source or "manual"
@@ -58,6 +71,8 @@ def update_customer(customer_id: uuid.UUID, body: CustomerUpdate, t: Member) -> 
     c = _get(t, customer_id)
     before = snapshot(c, FIELDS)
     data = body.model_dump(exclude_unset=True)
+    if "custom" in data:
+        data["custom"] = _custom(t, c.custom, data["custom"] or {})
     if data.get("whatsapp_opt_in") and not c.whatsapp_opt_in:
         c.opt_in_at = datetime.now(UTC)
         data.setdefault("opt_in_source", "manual")
