@@ -1,11 +1,17 @@
 """Celery app. Every tenant task MUST receive org_id and runs inside tenant_session."""
+
 import functools
 import uuid
 
 from celery import Celery
 
+from app import logs
 from app.config import get_settings
 from app.db import tenant_session
+
+if not get_settings().celery_eager:
+    logs.setup()
+    logs.init_sentry(get_settings(), "worker")
 
 celery_app = Celery("collect", broker=get_settings().redis_url, backend=get_settings().redis_url)
 celery_app.conf.update(
@@ -34,8 +40,12 @@ def tenant_task(**celery_kwargs):
             if not org_id:
                 raise MissingOrgId(f"{fn.__name__} requires org_id")
             oid = uuid.UUID(str(org_id))
-            with tenant_session(oid) as db:
-                return fn(db, oid, *args, **kwargs)
+            logs.set_org(oid)
+            try:
+                with tenant_session(oid) as db:
+                    return fn(db, oid, *args, **kwargs)
+            finally:
+                logs.set_org(None)
 
         return celery_app.task(name=f"collect.{fn.__name__}", **celery_kwargs)(run)
 
@@ -104,8 +114,13 @@ def run_reminders(db, org_id, force_window: bool = False):
     db.commit()  # send tasks must see the queued rows
     for iid in res.queued:
         send_message.delay(org_id=str(org_id), interaction_id=str(iid))
-    return {"ran": res.ran, "reason": res.reason, "queued": len(res.queued), "dry_run": res.dry_run,
-            "skipped": res.skipped}
+    return {
+        "ran": res.ran,
+        "reason": res.reason,
+        "queued": len(res.queued),
+        "dry_run": res.dry_run,
+        "skipped": res.skipped,
+    }
 
 
 def _send(task, org_id: str | None = None, interaction_id: str = ""):
@@ -131,7 +146,7 @@ def _send(task, org_id: str | None = None, interaction_id: str = ""):
                 if it and it.status == "queued":
                     it.status, it.meta = "failed", {**it.meta, "error": str(e)}
             return "failed"
-        raise task.retry(countdown=2 ** task.request.retries * 30) from e
+        raise task.retry(countdown=2**task.request.retries * 30) from e
 
 
 send_message = celery_app.task(name="collect.send_message", bind=True, max_retries=5)(_send)

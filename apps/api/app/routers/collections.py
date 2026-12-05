@@ -96,6 +96,11 @@ def inbox(t: Viewer, limit: int = Query(50, le=200), offset: int = 0) -> Page[In
 def _record_payment(
     t, inv: Invoice, amount: int, reference: str | None, source="manual", paid_at: datetime | None = None
 ) -> Payment:
+    if reference and t.db.scalar(
+        select(Payment.id).where(Payment.org_id == t.org_id, Payment.source == source,
+                                 Payment.external_ref == reference)
+    ):
+        raise HTTPException(409, f"A payment with reference {reference!r} is already recorded")
     before = {"amount_paid_paise": inv.amount_paid_paise, "status": inv.status}
     res = apply_payment(inv.amount_paise, inv.amount_paid_paise, amount, inv.status)
     inv.amount_paid_paise, inv.status = res.amount_paid_paise, res.status

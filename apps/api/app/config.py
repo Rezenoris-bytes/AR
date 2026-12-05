@@ -53,6 +53,35 @@ class Settings(BaseSettings):
     sentry_dsn: str | None = None
 
 
+    def production_problems(self) -> list[str]:
+        """Settings that must be right before real customer data goes in. Empty list = ready."""
+        if self.env != "production":
+            return []
+        p = []
+        if self.auth_dev_mode:
+            p.append("AUTH_DEV_MODE must be false")
+        if not (self.supabase_url or self.supabase_jwt_secret):
+            p.append("SUPABASE_URL or SUPABASE_JWT_SECRET is required")
+        if not self.secrets_encryption_key:
+            p.append("SECRETS_ENCRYPTION_KEY is required")
+        elif self.secrets_encryption_key == DEV_FERNET_KEY:
+            p.append("SECRETS_ENCRYPTION_KEY is the public development key")
+        if "app_owner" in self.database_url or "postgres:" in self.database_url.split("@")[0]:
+            p.append("DATABASE_URL must use the RLS-restricted app_user role")
+        if not self.whatsapp_app_secret or not self.whatsapp_verify_token:
+            p.append("WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN are required for webhooks")
+        if any(o.startswith("http://localhost") for o in self.cors_origins):
+            p.append("CORS_ORIGINS still contains localhost")
+        return p
+
+
+# Shipped in docker-compose.yml for local use only; refused in production.
+DEV_FERNET_KEY = "kQ4sP1a8h0m3Tq0W5n1p2c3r4s5t6u7v8w9x0y1z2A0="
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    if problems := s.production_problems():
+        raise RuntimeError("Refusing to start in production: " + "; ".join(problems))
+    return s

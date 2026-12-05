@@ -8,14 +8,13 @@ from tests.conftest import auth, make_org
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json() == {"status": "ok", "database": "ok", "redis": "ok"}
 
 
 def test_missing_or_bad_token_401(client):
     assert client.get("/me").status_code == 401
     assert client.get("/me", headers={"Authorization": "Bearer nope"}).status_code == 401
-    forged = jwt.encode({"sub": str(uuid.uuid4()), "aud": "authenticated"}, "wrong-secret" * 4,
-                        algorithm="HS256")
+    forged = jwt.encode({"sub": str(uuid.uuid4()), "aud": "authenticated"}, "wrong-secret" * 4, algorithm="HS256")
     assert client.get("/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
 
 
@@ -42,6 +41,7 @@ def test_multi_org_user_must_choose(client):
 def _add_member(client, org_id, email, role):
     client.get("/me", headers=auth(email))  # creates user row
     from app.auth import mint_dev_token, verify_token
+
     uid = verify_token(mint_dev_token(email)).user_id
     with tenant_session(uuid.UUID(org_id)) as db:
         db.add(Membership(org_id=uuid.UUID(org_id), user_id=uid, role=role))
@@ -69,8 +69,7 @@ def test_validation_phone_and_amounts(client):
     assert r.json()["phone_e164"] == "+919876543210"
     assert client.post("/customers", json={"name": "B", "phone_e164": "12345"}, headers=h).status_code == 422
     cid = r.json()["id"]
-    bad = {"customer_id": cid, "number": "1", "issue_date": "2026-11-10", "due_date": "2026-11-01",
-           "amount_paise": 100}
+    bad = {"customer_id": cid, "number": "1", "issue_date": "2026-11-10", "due_date": "2026-11-01", "amount_paise": 100}
     assert client.post("/invoices", json=bad, headers=h).status_code == 422
     ok = {**bad, "due_date": "2026-12-01"}
     assert client.post("/invoices", json=ok, headers=h).status_code == 201
@@ -87,5 +86,6 @@ def test_opt_in_records_timestamp(client):
 
 def test_dev_token_disabled_in_production(client, monkeypatch):
     from app.config import get_settings
+
     monkeypatch.setattr(get_settings(), "env", "production")
     assert client.post("/auth/dev-token", json={"email": "a@b.co"}).status_code == 404

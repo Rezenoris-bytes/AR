@@ -225,3 +225,12 @@ def test_live_reply_eval_at_least_90_percent(monkeypatch):
                         lambda: type("S", (), {"anthropic_api_key": os.environ["ANTHROPIC_LIVE_KEY"],
                                                "ai_model": "claude-haiku-5-5"})())
     assert eval_replies.main() == 0
+
+
+def test_duplicate_payment_reference_is_409_and_changes_nothing(client, setup):
+    org, h, c, inv = setup
+    url = f"/invoices/{inv['id']}/payments"
+    assert client.post(url, headers=h, json={"amount_paise": 1000, "reference": "UTR123"}).status_code == 201
+    r = client.post(url, headers=h, json={"amount_paise": 1000, "reference": "UTR123"})
+    assert r.status_code == 409
+    assert client.get(f"/invoices/{inv['id']}", headers=h).json()["amount_paid_paise"] == 1000

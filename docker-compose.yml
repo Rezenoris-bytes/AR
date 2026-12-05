@@ -14,6 +14,10 @@ x-api-env: &api-env
   ZOHO_CLIENT_SECRET: ${ZOHO_CLIENT_SECRET:-}
   ZOHO_REDIRECT_URI: http://localhost:8000/integrations/zoho/callback
   WEB_URL: http://localhost:3000
+  WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+  WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
 
 services:
   postgres:

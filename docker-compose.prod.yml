@@ -1,0 +1,70 @@
+# Production on an India VPS (e.g. AWS ap-south-1 / Mumbai). Database = Supabase Mumbai; web = Vercel.
+#   cp deploy.env.example deploy.env   # fill in, chmod 600, never commit
+#   docker compose -f docker-compose.prod.yml --env-file deploy.env up -d --build
+# Caddy terminates TLS for API_DOMAIN (DNS A record must point at this server first).
+x-api: &api
+  build: ./apps/api
+  env_file: deploy.env
+  environment:
+    ENV: production
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_DIR: /data/storage
+  volumes: ["storage:/data/storage"]
+  restart: unless-stopped
+  depends_on:
+    redis: { condition: service_healthy }
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes: ["redisdata:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    <<: *api
+    command: alembic upgrade head
+    restart: "no"
+
+  api:
+    <<: *api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips '*'
+    depends_on:
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    <<: *api
+    command: celery -A app.worker.celery_app worker -l info --concurrency 4
+    depends_on:
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  beat:  # exactly one beat process, or reminders are scheduled twice (dedupe would still stop double sends)
+    <<: *api
+    command: celery -A app.worker.celery_app beat -l info --schedule /data/storage/celerybeat-schedule
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    restart: unless-stopped
+    depends_on: [api]
+
+volumes:
+  storage:
+  redisdata:
+  caddydata:
