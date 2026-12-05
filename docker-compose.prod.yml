@@ -13,6 +13,8 @@ x-api: &api
     REDIS_URL: redis://redis:6379/0
     STORAGE_DIR: /data/storage
   volumes: ["storage:/data/storage"]
+  # lets containers reach a PostgreSQL installed directly on the server: host.docker.internal:5432
+  extra_hosts: ["host.docker.internal:host-gateway"]
   restart: unless-stopped
   depends_on:
     redis: { condition: service_healthy }

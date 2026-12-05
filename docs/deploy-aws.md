@@ -84,6 +84,19 @@ Steps (the full guide below explains each one; differences are listed here):
    for off-server copies (`BACKUP_S3_BUCKET` in `deploy.env`, give the server's IAM role `s3:PutObject` on it).
 8. Around month 5: either upgrade to the Paid plan (same setup ≈ ₹2,000/month), or move to the full setup.
 
+**PostgreSQL installed directly on the server (apt) instead of the Docker one:**
+```bash
+sudo apt-get install -y postgresql
+sudo -u postgres env APP_OWNER_PASSWORD=<pw> APP_USER_PASSWORD=<pw> sh ~/collect-agent/infra/postgres/init-prod.sh
+PGCONF=$(sudo -u postgres psql -tAc "show config_file"); PGHBA=$(sudo -u postgres psql -tAc "show hba_file")
+echo "listen_addresses = '*'" | sudo tee -a "$PGCONF"
+echo "host collect app_user,app_owner 172.16.0.0/12 scram-sha-256" | sudo tee -a "$PGHBA"
+sudo systemctl restart postgresql
+```
+Port 5432 stays closed to the internet (the security group does not allow it); only Docker containers on this
+server can connect. In `deploy.env` use host `host.docker.internal` instead of `postgres`, leave out
+`POSTGRES_SUPERUSER_PASSWORD`, and start **without** `--profile db`. `scripts/backup-db.sh` handles both setups.
+
 Moving to RDS later: `scripts/backup-db.sh`, then `pg_restore` the dump into RDS, change the two URLs in `deploy.env`,
 drop `--profile db`.
 
