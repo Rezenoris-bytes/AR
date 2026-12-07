@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  Building2, Check, ChevronsUpDown, FileText, Inbox, IndianRupee, LayoutDashboard, LogOut, Plus,
+  Building2, CalendarClock, Check, ChevronsUpDown, FileText, Inbox, IndianRupee, LayoutDashboard, LogOut, Plus,
   Settings, Table2, Upload, Users,
 } from "lucide-react"
 import Link from "next/link"
@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu,
-  SidebarMenuButton, SidebarMenuItem, SidebarRail,
+  SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail,
 } from "@/components/ui/sidebar"
 import { api, type Schemas, unwrap } from "@/lib/api/client"
 import { orgKey } from "@/lib/org-query"
@@ -27,6 +27,7 @@ const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/customers", label: "Customers", icon: Users },
   { href: "/invoices", label: "Invoices", icon: FileText },
+  { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
   { href: "/inbox", label: "Human inbox", icon: Inbox },
   { href: "/imports", label: "Import (Excel / Zoho)", icon: Upload },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -45,6 +46,11 @@ export function AppSidebar({ email, active, memberships }: Props) {
   const [creating, setCreating] = useState(false)
   const search = useSearchParams()
   const views = useQuery({ queryKey: orgKey("saved-views"), queryFn: () => unwrap(api.GET("/saved-views")) })
+  const fu = useQuery({
+    queryKey: orgKey("follow-ups", "summary"), refetchInterval: 5 * 60_000,
+    queryFn: () => unwrap(api.GET("/follow-ups/summary")),
+  })
+  const dueMine = (fu.data?.mine_overdue ?? 0) + (fu.data?.mine_due_today ?? 0)
 
   function switchOrg(id: string) {
     setActiveOrg(id)
@@ -98,6 +104,10 @@ export function AppSidebar({ email, active, memberships }: Props) {
                 <SidebarMenuButton asChild isActive={pathname.startsWith(n.href) && !(n.href === "/invoices" && search.get("view"))} tooltip={n.label}>
                   <Link href={n.href}><n.icon /><span>{n.label}</span></Link>
                 </SidebarMenuButton>
+                {n.href === "/follow-ups" && dueMine > 0 && (
+                  <SidebarMenuBadge className={fu.data?.mine_overdue ? "text-red-600" : undefined}
+                    aria-label={`${dueMine} follow-ups due`}>{dueMine}</SidebarMenuBadge>
+                )}
               </SidebarMenuItem>
             ))}
           </SidebarMenu>

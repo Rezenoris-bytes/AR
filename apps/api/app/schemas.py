@@ -459,3 +459,55 @@ class NoteOut(ORM):
     author_email: str | None = None
     body: str
     created_at: datetime
+
+
+# ---- follow-up tasks
+
+class FollowUpIn(BaseModel):
+    customer_id: uuid.UUID | None = None
+    invoice_id: uuid.UUID | None = None
+    title: str = Field(min_length=1, max_length=300)
+    due_date: date
+    assigned_to: uuid.UUID | None = None  # default: whoever creates it
+
+    @model_validator(mode="after")
+    def _needs_target(self):
+        if not (self.customer_id or self.invoice_id):
+            raise ValueError("customer_id or invoice_id is required")
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValueError("title is required")
+        return self
+
+
+class FollowUpPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    due_date: date | None = None
+    assigned_to: uuid.UUID | None = None
+    done: bool | None = None
+    done_note: str | None = Field(default=None, max_length=2000)
+
+
+class FollowUpOut(BaseModel):
+    id: uuid.UUID
+    customer_id: uuid.UUID
+    customer_name: str
+    invoice_id: uuid.UUID | None
+    invoice_number: str | None
+    title: str
+    due_date: date
+    assigned_to: uuid.UUID | None
+    assignee_email: str | None
+    created_at: datetime
+    done_at: datetime | None
+    done_note: str | None
+    bucket: str  # overdue | today | upcoming | done
+
+
+class FollowUpSummary(BaseModel):
+    today: date
+    overdue: int
+    due_today: int
+    upcoming: int
+    mine_overdue: int
+    mine_due_today: int

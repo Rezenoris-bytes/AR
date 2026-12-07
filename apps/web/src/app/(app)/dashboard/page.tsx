@@ -1,7 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { AlertTriangle, ArrowRight, Inbox } from "lucide-react"
+import { AlertTriangle, ArrowRight, CalendarClock, Inbox } from "lucide-react"
 import Link from "next/link"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
@@ -23,6 +23,8 @@ const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFra
 export default function DashboardPage() {
   const q = useQuery({ queryKey: orgKey("dashboard"), queryFn: () => unwrap(api.GET("/dashboard")) })
   const d = q.data
+  const fu = useQuery({ queryKey: orgKey("follow-ups", "summary"), queryFn: () => unwrap(api.GET("/follow-ups/summary")) })
+  const fuDue = (fu.data?.overdue ?? 0) + (fu.data?.due_today ?? 0)
   const cards = d ? [
     { label: "Total outstanding", value: formatPaise(d.cards.outstanding_paise), sub: `${d.cards.open_invoices} open invoices` },
     { label: "Overdue", value: formatPaise(d.cards.overdue_paise), sub: `${d.cards.overdue_invoices} invoices past due` },
@@ -34,8 +36,17 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader title="Dashboard" description={d ? `Receivables as of ${formatDate(d.today)}` : "Your receivables at a glance."} />
-      {d && (d.cards.inbox > 0 || d.cards.open_disputes > 0) && (
+      {d && (d.cards.inbox > 0 || d.cards.open_disputes > 0 || fuDue > 0) && (
         <div className="mb-4 flex flex-wrap gap-2">
+          {fuDue > 0 && (
+            <Button asChild variant={fu.data?.overdue ? "destructive" : "secondary"}>
+              <Link href="/follow-ups?who=all">
+                <CalendarClock /> {fu.data?.overdue ? `${fu.data.overdue} follow-ups overdue` : ""}
+                {fu.data?.overdue && fu.data?.due_today ? " · " : ""}
+                {fu.data?.due_today ? `${fu.data.due_today} due today` : ""} <ArrowRight />
+              </Link>
+            </Button>
+          )}
           {d.cards.inbox > 0 && <Button asChild variant="secondary"><Link href="/inbox"><Inbox /> {d.cards.inbox} replies need you <ArrowRight /></Link></Button>}
           {d.cards.open_disputes > 0 && <Button asChild variant="outline"><Link href="/inbox?tab=disputes"><AlertTriangle /> {d.cards.open_disputes} open {d.cards.open_disputes === 1 ? "dispute" : "disputes"}</Link></Button>}
         </div>

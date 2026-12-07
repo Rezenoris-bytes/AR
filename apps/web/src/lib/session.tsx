@@ -32,3 +32,10 @@ export function useRequireOrg() {
 
   return { me, active, memberships, ready: !!active && active.org.id === getActiveOrg() }
 }
+
+/** My role in the active organisation ("viewer" until known). Members and above can change data. */
+export function useMyRole() {
+  const me = useMe()
+  const role = me.data?.memberships.find((m) => m.org.id === getActiveOrg())?.role ?? "viewer"
+  return { role, canEdit: role !== "viewer" }
+}

@@ -7,6 +7,7 @@ import { use } from "react"
 import { toast } from "sonner"
 
 import { CustomFieldsEditor, useCustomFields } from "@/components/custom-fields"
+import { FollowUpsPanel } from "@/components/follow-ups"
 import { NotesPanel } from "@/components/notes-panel"
 import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
@@ -15,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api, unwrap } from "@/lib/api/client"
 import { formatPaise, formatDateTime } from "@/lib/format"
 import { orgKey } from "@/lib/org-query"
+import { useMyRole } from "@/lib/session"
 
 const ICON = { message_out: MessageCircle, message_in: MessageSquare, note: StickyNote, payment: IndianRupee,
   promise: CalendarCheck, dispute: AlertTriangle } as const
@@ -25,6 +27,7 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
   const customer = useQuery({ queryKey: orgKey("customer", id), queryFn: () => unwrap(api.GET("/customers/{customer_id}", { params: { path: { customer_id: id } } })) })
   const tl = useQuery({ queryKey: orgKey("timeline", id), queryFn: () => unwrap(api.GET("/customers/{customer_id}/timeline", { params: { path: { customer_id: id } } })) })
   const fields = useCustomFields("customer")
+  const { canEdit } = useMyRole()
   const saveCustom = useMutation({
     mutationFn: (custom: Record<string, string | null>) => unwrap(api.PATCH("/customers/{customer_id}", { params: { path: { customer_id: id } }, body: { custom } })),
     onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["org"] }) },
@@ -79,6 +82,8 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
           </CardContent>
         </Card>
         <div className="space-y-6 xl:col-span-2">
+          <Card><CardHeader><CardTitle>Follow-ups</CardTitle></CardHeader>
+            <CardContent><FollowUpsPanel customerId={id} customerName={c?.name} canEdit={canEdit} /></CardContent></Card>
           <Card><CardHeader><CardTitle>Remarks</CardTitle></CardHeader><CardContent><NotesPanel customerId={id} /></CardContent></Card>
           <Card><CardHeader><CardTitle>Custom fields</CardTitle></CardHeader><CardContent>
             {c && fields.data && <CustomFieldsEditor key={c.id + JSON.stringify(c.custom)} fields={fields.data} values={c.custom ?? {}}

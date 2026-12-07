@@ -17,6 +17,7 @@ from app.routers import (
     customers,
     customise,
     dashboard,
+    followups,
     imports,
     integrations,
     invoices,
@@ -58,6 +59,7 @@ for r in (
     webhooks.router,
     collections.router,
     dashboard.router,
+    followups.router,
 ):
     app.include_router(r)
 
